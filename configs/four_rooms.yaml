@@ -1,0 +1,36 @@
+# Four rooms (A, B, C, D) and a charging station (CH).
+# Battery and energy costs are integer units (costs = 2.5x the original
+# capacity-40 values, rounded half up). Corridors are bidirectional and
+# their cost distributions are symmetric: {cost: probability, ...}.
+
+battery:
+  capacity: 100
+
+initial:
+  location: A
+  battery: 100
+
+# Optional: truncate episodes after this many actions (null = never).
+max_steps: null
+
+rooms:
+  # pos = drawing coordinates (visualization only); y grows downward.
+  A:  {pos: [0.0, 0.0]}
+  B:  {pos: [1.0, 0.0]}
+  C:  {pos: [0.0, 0.62]}
+  D:  {pos: [1.0, 0.62]}
+  CH: {pos: [0.5, 0.31], charger: true}
+
+corridors:
+  - between: [A, B]
+    cost: {13: 0.6, 38: 0.4}
+  - between: [A, C]
+    cost: {20: 0.8, 30: 0.2}
+  - between: [B, D]
+    cost: {25: 0.5, 50: 0.5}
+  - between: [C, D]
+    cost: {15: 0.7, 63: 0.3}
+  - between: [B, CH]
+    cost: {10: 0.9, 25: 0.1}
+  - between: [C, CH]
+    cost: {13: 0.5, 20: 0.5}

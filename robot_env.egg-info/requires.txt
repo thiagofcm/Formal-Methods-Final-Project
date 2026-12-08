@@ -1,0 +1,8 @@
+pyyaml>=6
+
+[dev]
+pytest>=8
+
+[viz]
+matplotlib>=3.7
+imageio-ffmpeg>=0.4

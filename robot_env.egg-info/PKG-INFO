@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: robot-env
+Version: 0.1.0
+Summary: Battery-constrained robot navigation MDP with stochastic energy costs
+Requires-Python: >=3.10
+Requires-Dist: pyyaml>=6
+Provides-Extra: viz
+Requires-Dist: matplotlib>=3.7; extra == "viz"
+Requires-Dist: imageio-ffmpeg>=0.4; extra == "viz"
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"

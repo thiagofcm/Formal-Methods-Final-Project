@@ -1,0 +1,53 @@
+# Validation scenarios rendered by scripts/make_videos.py.
+#
+# Each scenario:
+#   name      output file stem
+#   title     shown in the video
+#   seed      seeds the environment's energy sampling (and the random policy)
+#   initial   {location, battery}; omitted = the environment config's initial state
+#   policy    "random" (uniform over enabled actions) or "scripted"
+#   actions   for scripted: room names to move to, or "recharge"
+#   max_steps optional cap on the number of actions
+
+env_config: four_rooms.yaml  # relative to this file
+
+scenarios:
+  - name: 01_random_navigation
+    title: Random navigation
+    policy: random
+    seed: 37
+    initial: {location: A, battery: 100}
+    max_steps: 15
+
+  - name: 02_stochastic_consumption
+    title: Stochastic energy consumption
+    # The same C <-> CH round trip, repeated with a recharge in between:
+    # identical actions realize different costs (C-CH: 13 or 20, p = 0.5 each).
+    policy: scripted
+    seed: 9
+    initial: {location: CH, battery: 100}
+    actions: [C, CH, recharge, C, CH, recharge, C, CH, recharge, C, CH]
+
+  - name: 03_recharging
+    title: Recharging at the charging station
+    # Worst case reaches CH with exactly 0 battery (50 - 30 - 20), so never fails.
+    policy: scripted
+    seed: 1
+    initial: {location: A, battery: 50}
+    actions: [C, CH, recharge, B, D]
+
+  - name: 04_battery_depletion
+    title: Battery depletion (failure)
+    # Loops A-B-D-C without recharging; one lap costs at least 73, so the
+    # battery is guaranteed to run out regardless of the seed.
+    policy: scripted
+    seed: 3
+    initial: {location: A, battery: 75}
+    actions: [B, D, C, A, B, D, C, A, B, D, C, A]
+
+  - name: 05_random_low_battery
+    title: Random navigation from low battery
+    policy: random
+    seed: 15
+    initial: {location: B, battery: 55}
+    max_steps: 12
