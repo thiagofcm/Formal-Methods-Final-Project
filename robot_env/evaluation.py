@@ -4,10 +4,14 @@ The policy is computed once (planning.Plan) and executed in every episode;
 physical transitions are sampled by RobotEnv from the MDP, and the DFA state
 is tracked alongside with q' = delta(q, L(s')).
 
-Episode termination, checked on the initial product state and then after every
-action, before the action limit:
+A mission that is impossible from the initial state (success unreachable) is
+rejected before execution (MissionInfeasibleError). Episode termination uses the
+plan's own classification (the same terminal states as planning), checked after
+every action, before the action limit:
     success     the product state is successful (accepting DFA state, no physical failure);
-    failure     physical FAILURE or a DFA trap;
+    failure     physical FAILURE ("battery"), a DFA trap ("trap"), or a state from
+                which the mission has become impossible ("impossible"), e.g.
+                because stochastic energy costs left too little battery;
     truncated   max_actions actions executed without success or failure.
 
 max_actions is only an evaluation safeguard: it plays no role in planning.
@@ -31,7 +35,7 @@ from typing import Any, Sequence
 
 from .env import RobotEnv
 from .model import RECHARGE, RobotMDP, State
-from .planning import Plan
+from .planning import Plan, policy_energy, require_feasible
 from .product_mdp import ProductState
 
 SUCCESS = "success"
@@ -46,7 +50,7 @@ DEFAULT_MAX_ACTIONS = 1000
 class EpisodeResult:
     episode: int
     outcome: str               # success | failure | truncated
-    failure_reason: str        # battery | trap | no_action | "" (not failed)
+    failure_reason: str        # battery | trap | impossible | "" (not failed)
     actions: int
     energy: int                # sum of min(cost, battery before the action)
     recharges: int
@@ -85,11 +89,8 @@ class Evaluation:
 def _status(plan: Plan, x: ProductState) -> tuple[str | None, str]:
     if plan.is_success(x):
         return SUCCESS, ""
-    if plan.product.is_failure(x):
-        return FAILURE, "battery"
-    if plan.product.is_trap(x):
-        return FAILURE, "trap"
-    return None, ""
+    reason = plan.failure_reason(x)
+    return (FAILURE, reason) if reason is not None else (None, "")
 
 
 def run_policy_episode(env: RobotEnv, plan: Plan, initial_state: State, max_actions: int,
@@ -103,9 +104,8 @@ def run_policy_episode(env: RobotEnv, plan: Plan, initial_state: State, max_acti
     outcome, reason = _status(plan, x)
     while outcome is None and n < max_actions:
         a = plan.action(x)
-        if a is None:  # nonterminal state without enabled actions (dead end)
-            outcome, reason = FAILURE, "no_action"
-            break
+        if a is None:
+            raise RuntimeError(f"{plan.planner} has no action at nonterminal state {x}")
         battery = env.state.battery
         res = env.step(a)
         n += 1
@@ -157,9 +157,11 @@ def summarize(plan: Plan, config: EvaluationConfig, results: Sequence[EpisodeRes
     predicted = plan.value(x0)
     empirical = statistics.fmean(returns)
     stderr = statistics.stdev(returns) / math.sqrt(n) if n > 1 else None
+    energy = policy_energy(plan, x0)
 
     summary: dict[str, Any] = {
         # configuration
+        "planner": plan.planner,
         "formula": config.formula,
         "initial_location": config.initial_location,
         "initial_battery": config.initial_battery,
@@ -180,6 +182,8 @@ def summarize(plan: Plan, config: EvaluationConfig, results: Sequence[EpisodeRes
         "predicted_value": predicted,
         "policy_value": plan.policy_value(x0),
         "first_action": str(plan.action(x0)) if plan.action(x0) is not None else "",
+        "policy_terminates": energy.terminates,
+        "predicted_energy": energy.expected_energy,  # exact; undefined if not terminating
         # outcomes
         "success_rate_pct": 100.0 * len(ok) / n,
         "failure_rate_pct": 100.0 * n_fail / n,
@@ -200,13 +204,15 @@ def summarize(plan: Plan, config: EvaluationConfig, results: Sequence[EpisodeRes
 
 # ----------------------------------------------------------------------- driver
 def evaluate(plan: Plan, config: EvaluationConfig) -> Evaluation:
-    """Run config.episodes episodes of the (fixed) policy from the configured start."""
+    """Run config.episodes episodes of the (fixed) policy from the configured start.
+    Raises MissionInfeasibleError if the mission is impossible from the start."""
     if config.gamma != plan.gamma:
         raise ValueError(f"config gamma {config.gamma} differs from the plan's gamma {plan.gamma}")
     mdp = plan.product.mdp
     start = State(config.initial_location, config.initial_battery)
     if not mdp.is_valid_state(start) or start.failed:
         raise ValueError(f"invalid initial state {start}")
+    require_feasible(plan, plan.lift(start))
     env = _evaluation_env(mdp, config.seed)
     results = tuple(
         run_policy_episode(env, plan, start, config.max_actions, episode=i)

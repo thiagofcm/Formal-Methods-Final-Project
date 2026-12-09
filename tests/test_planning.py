@@ -8,6 +8,10 @@ stochastic outcome. From (S, 10), mission F at_G:
              success w.p. 0.9 after 2 actions, value gamma^2 * 0.9.
 The detour wins for gamma = 0.95 (0.81225 > 0.475); the risky direct
 corridor wins for gamma = 0.5 (0.25 > 0.225).
+
+The "doomed" layout makes a feasible mission impossible mid-run: from (S, 10),
+S-M costs 1 or 9 (p = 0.5); M-G costs 2. Arriving at (M, 1) is neither a
+physical failure nor a DFA trap, but success is unreachable.
 """
 
 from pathlib import Path
@@ -15,9 +19,13 @@ from pathlib import Path
 import pytest
 
 from robot_env import FAILURE, Action, EnvConfig, RobotMDP, State, load_config
+from robot_env import RECHARGE as RECHARGE_
 
 pytest.importorskip("spot")
 from robot_env.planning import (  # noqa: E402
+    MissionInfeasibleError,
+    policy_energy,
+    require_feasible,
     build_product,
     is_failed,
     is_success,
@@ -45,6 +53,18 @@ def detour_config(**extra) -> EnvConfig:
     }
     d.update(extra)
     return EnvConfig.from_dict(d)
+
+
+def doomed_config() -> EnvConfig:
+    return EnvConfig.from_dict({
+        "battery": {"capacity": 10},
+        "initial": {"location": "S", "battery": 10},
+        "rooms": {"S": {}, "M": {}, "G": {}, "CH": {"charger": True}},  # CH is isolated
+        "corridors": [
+            {"between": ["S", "M"], "cost": {1: 0.5, 9: 0.5}},
+            {"between": ["M", "G"], "cost": {2: 1.0}},
+        ],
+    })
 
 
 @pytest.fixture(scope="module")
@@ -94,9 +114,11 @@ def test_fixed_values(detour):
     assert not is_success(prod, failed_but_accepting)                   # ... but it is not success
     assert p.value(failed_but_accepting) == 0.0
     for x in prod.states():
-        if prod.is_terminal(x):
+        if p.is_terminal(x):
             assert p.action(x) is None
             assert p.value(x) == (1.0 if is_success(prod, x) else 0.0)
+        else:
+            assert p.value(x) > 0.0 and p.action(x) is not None
 
 
 def test_trap_states_are_zero(four_rooms):
@@ -140,7 +162,8 @@ def test_bellman_consistency_and_certificate(four_rooms, formula):
     assert p.vi.error_bound == pytest.approx(p.vi.bellman_residual / (1 - gamma))
     assert p.check.max_gap <= p.check.allowed_gap
     for x in prod.states():
-        if prod.is_terminal(x):
+        if p.is_terminal(x):
+            assert p.q_values(x) == {}
             continue
         q = p.q_values(x)
         assert set(q) == set(prod.actions(x))
@@ -177,7 +200,73 @@ def test_policy_is_enabled_everywhere(four_rooms):
     p = plan(MISSION, four_rooms, 0.95)
     pol = p.policy()
     for x in p.product.states():
-        if p.product.is_terminal(x):
+        if p.is_terminal(x):
             assert x not in pol
         else:
             assert pol[x] in p.product.actions(x)
+
+
+# --------------------------------------------------------------- impossible missions
+def test_impossible_states_are_terminal_failures():
+    p = plan("F at_G", RobotMDP(doomed_config()), 0.9)
+    x0 = p.lift(State("S", 10))
+    assert p.value(x0) == pytest.approx(0.9**2 * 0.5) and p.is_feasible(x0)
+    doomed = p.lift(State("M", 1))  # M-G costs 2 > 1; going back cannot help
+    assert not p.product.is_terminal(doomed)          # the product MDP itself goes on ...
+    assert p.is_terminal(doomed) and p.is_impossible(doomed) and p.is_failed(doomed)
+    assert p.failure_reason(doomed) == "impossible"
+    assert p.value(doomed) == 0.0 and p.action(doomed) is None
+    assert [o.next_state for o in p.product.transitions(x0, Action.move("M"))] == [p.lift(State("M", 9)), doomed]
+    with pytest.raises(MissionInfeasibleError):
+        require_feasible(p, doomed)
+
+
+def test_tiny_positive_value_is_not_impossible(four_rooms):
+    """Zero reachability is decided on the graph, not by thresholding V: with
+    gamma = 0.01 many states have 0 < V* < accuracy, so value iteration leaves
+    V = 0.0 there, yet the mission is still possible and the episode goes on."""
+    p = plan("F(at_B & F(at_D & F at_CH))", four_rooms, 0.01)
+    x0 = p.lift(State("A", 100))
+    assert 0.0 < p.value(x0) < 1e-5 and p.is_feasible(x0) and not p.is_terminal(x0)
+    below_accuracy = [x for x in p.product.states() if not p.is_terminal(x) and p.value(x) == 0.0]
+    assert below_accuracy
+    for x in below_accuracy:
+        assert p.is_feasible(x) and not p.is_impossible(x) and p.action(x) is not None
+    for x in p.product.states():
+        if p.is_impossible(x):
+            assert p.value(x) == 0.0 and p.action(x) is None
+
+
+def test_failure_reasons(four_rooms):
+    p = plan("!at_C U at_D", four_rooms, 0.9)
+    assert p.failure_reason(p.lift(State("C", 50))) == "trap"
+    assert p.failure_reason(p.lift(FAILURE)) == "battery"
+    assert p.failure_reason(p.lift(State("D", 50))) is None  # success
+    assert p.failure_reason(p.lift(State("A", 50))) is None  # still running
+
+
+# --------------------------------------------------------------- energy / termination
+def test_policy_energy_detour(detour):
+    """S-M (1), then M-G: 1 w.p. 0.9, else fails drawing the remaining 9 units."""
+    p = plan("F at_G", detour, 0.95)
+    rep = policy_energy(p, p.lift(State("S", 10)))
+    assert rep.terminates
+    assert rep.expected_energy == pytest.approx(1 + 0.9 * 1 + 0.1 * 9)
+
+
+def test_policy_energy_initial_success(four_rooms):
+    p = plan("F at_A", four_rooms, 0.9)
+    rep = policy_energy(p, p.lift(State("A", 3)))
+    assert rep.terminates and rep.expected_energy == 0.0 and rep.reachable_states == 1
+
+
+def test_nontermination_reported_separately(detour):
+    """Recharging forever never terminates but consumes no energy: report
+    non-termination instead of an (infinite) energy."""
+    p = plan("F at_G", detour, 0.95)
+    q = p.lift(State("S", 10)).q
+    loop = p.with_actions({ProductState(State("CH", 9), q): RECHARGE_,
+                           ProductState(State("CH", 10), q): RECHARGE_})
+    rep = policy_energy(loop, ProductState(State("CH", 9), q))
+    assert not rep.terminates and rep.expected_energy is None
+    assert loop.check.allowed_gap is None and loop.planner == "custom"

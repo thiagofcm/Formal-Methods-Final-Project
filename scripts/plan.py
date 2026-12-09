@@ -2,9 +2,12 @@
 
     python scripts/plan.py "F(at_B & F at_D)" --gamma 0.95
     python scripts/plan.py "F(at_B & F(at_D & F at_CH))" --location CH --battery 40 --gamma 0.9
+    python scripts/plan.py "F(at_B & F at_D)" --gamma 0.95 --planner P4
 
-Prints the convergence report, V(x0), the exact value of the extracted policy,
-the Q-values at x0, and the policy on the states it can reach from x0.
+Prints the convergence report, V(x0), the exact value and expected energy of
+the extracted policy (P1 greedy, or P4: minimum energy among P1's optimal
+actions, via an occupancy LP), the Q-values at x0, and the policy on the
+states it can reach from x0.
 """
 
 from __future__ import annotations
@@ -17,7 +20,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from robot_env import RobotMDP, State, load_config  # noqa: E402
-from robot_env.planning import DEFAULT_ACCURACY, DEFAULT_MAX_ITER, plan  # noqa: E402
+from robot_env.planning import (  # noqa: E402
+    DEFAULT_ACCURACY,
+    DEFAULT_MAX_ITER,
+    MissionInfeasibleError,
+    plan,
+    policy_energy,
+    require_feasible,
+)
 
 
 def main() -> None:
@@ -27,6 +37,7 @@ def main() -> None:
     ap.add_argument("--location", help="initial room (default: from the config)")
     ap.add_argument("--battery", type=int, help="initial battery (default: from the config)")
     ap.add_argument("--gamma", type=float, required=True, help="discount factor, 0 < gamma < 1")
+    ap.add_argument("--planner", choices=["P1", "P4"], default="P1")
     ap.add_argument("--accuracy", type=float, default=DEFAULT_ACCURACY,
                     help="target bound on ||V - V*|| (residual / (1 - gamma))")
     ap.add_argument("--max-iter", type=int, default=DEFAULT_MAX_ITER)
@@ -42,7 +53,15 @@ def main() -> None:
 
     p = plan(args.formula, mdp, args.gamma, args.accuracy, args.max_iter)
     x0 = p.lift(start)
+    try:
+        require_feasible(p, x0)
+        if args.planner == "P4":
+            from robot_env.energy_planning import plan_energy_from  # needs SciPy
+            p = plan_energy_from(p, start)
+    except MissionInfeasibleError as exc:
+        sys.exit(f"rejected: {exc}")
     vi, chk = p.vi, p.check
+    print(f"planner        {p.planner}")
     print(f"mission        {p.formula}")
     print(f"DFA            {p.dfa.num_states} states, accepting {sorted(p.dfa.accepting)}, "
           f"traps {sorted(p.dfa.traps)}")
@@ -52,6 +71,17 @@ def main() -> None:
     print(f"policy check   max |V^pi - V| = {chk.max_gap:.3e} (allowed {chk.allowed_gap:.3e}), "
           f"V* - V^pi <= {chk.suboptimality_bound:.3e}")
     print(f"start          {x0}   V = {p.value(x0):.6f}   V^pi = {p.policy_value(x0):.6f}")
+    energy = policy_energy(p, x0)
+    print("energy         " + (f"E[C^pi] = {energy.expected_energy:.6f} (exact), terminates w.p. 1"
+                               if energy.terminates else "policy does not terminate: energy undefined"))
+    if p.planner == "P4":
+        lp = p.lp
+        print(f"occupancy LP   {lp.status}: LP* = {lp.objective:.6f}, {lp.variables} variables "
+              f"(A* pairs), {lp.constraints} flow constraints, {lp.occupied_states} occupied states, "
+              f"{lp.split_states} split; A* tolerance {p.tau:.1e}")
+        e1 = p.reference_energy
+        print(f"vs P1          V^pi1 = {p.reference.policy_value(x0):.6f}, E[C^pi1] = "
+              + (f"{e1.expected_energy:.6f}" if e1.terminates else "undefined (P1 does not terminate)"))
     if p.is_terminal(x0):
         print("               (terminal: " + ("success" if p.is_success(x0) else "failure") + ")")
     else:
@@ -65,7 +95,8 @@ def main() -> None:
             print("  ...")
             break
         a = p.action(x)
-        tag = str(a) if a is not None else ("SUCCESS" if p.is_success(x) else "FAILURE")
+        tag = str(a) if a is not None else ("SUCCESS" if p.is_success(x)
+                                             else f"FAILURE ({p.failure_reason(x)})")
         print(f"  {str(x):<22}{p.value(x):>10.6f}   {tag}")
 
 

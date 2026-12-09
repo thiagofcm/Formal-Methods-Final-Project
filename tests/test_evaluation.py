@@ -17,9 +17,9 @@ from robot_env.evaluation import (  # noqa: E402
     run_name,
     write_csv,
 )
-from robot_env.planning import plan  # noqa: E402
+from robot_env.planning import MissionInfeasibleError, plan  # noqa: E402
 
-from test_planning import detour_config  # noqa: E402
+from test_planning import detour_config, doomed_config  # noqa: E402
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "four_rooms.yaml"
 
@@ -101,9 +101,34 @@ def test_initial_success_and_trap(four_rooms):
     (r,) = evaluate(p, cfg("F at_A", "A", 40, 0.9, episodes=1)).episodes
     assert r.outcome == SUCCESS and r.actions == 0 and r.discounted_return == 1.0
 
+    # Impossible from the start: rejected before execution.
     p = plan("!at_C U at_D", four_rooms, 0.9)
-    (r,) = evaluate(p, cfg("!at_C U at_D", "C", 100, 0.9, episodes=1)).episodes
-    assert r.outcome == FAILURE and r.failure_reason == "trap" and r.actions == 0
+    with pytest.raises(MissionInfeasibleError, match="trap"):
+        evaluate(p, cfg("!at_C U at_D", "C", 100, 0.9, episodes=1))
+    p = plan("F(at_B & at_D)", four_rooms, 0.9)  # never possible on this map
+    with pytest.raises(MissionInfeasibleError):
+        evaluate(p, cfg("F(at_B & at_D)", "A", 100, 0.9, episodes=1))
+
+
+def test_mission_becomes_impossible_mid_episode():
+    """S-M costs 9 w.p. 0.5 and leaves (M, 1): the episode ends as a failure
+    ("impossible") without waiting for physical depletion."""
+    mdp = RobotMDP(doomed_config())
+    p = plan("F at_G", mdp, 0.9)
+    ev = evaluate(p, cfg("F at_G", "S", 10, 0.9, episodes=400, seed=4))
+    with pytest.raises(MissionInfeasibleError, match="impossible"):
+        evaluate(p, cfg("F at_G", "M", 1, 0.9))
+    reasons = {r.failure_reason for r in ev.episodes if r.outcome == FAILURE}
+    assert reasons == {"impossible"}
+    for r in ev.episodes:
+        if r.outcome == FAILURE:
+            assert (r.final_location, r.final_battery, r.actions, r.energy) == ("M", 1, 1, 9)
+        else:
+            assert r.outcome == SUCCESS and r.actions == 2
+    s = ev.summary
+    assert s["success_rate_pct"] == pytest.approx(50.0, abs=7.5)
+    assert s["truncation_rate_pct"] == 0.0
+    assert s["predicted_energy"] == pytest.approx(0.5 * (1 + 2) + 0.5 * 9)
 
 
 def test_reproducible_and_counts(four_rooms):
@@ -136,3 +161,5 @@ def test_csv_output(detour, tmp_path):
     assert summary["formula"] == "F at_G" and summary["episodes"] == "7"
     assert {"success_rate_pct", "failure_rate_pct", "truncation_rate_pct",
             "empirical_discounted_value", "predicted_value", "vi_error_bound"} <= set(summary)
+    assert summary["planner"] == "P1" and summary["policy_terminates"] == "True"
+    assert float(summary["predicted_energy"]) == pytest.approx(2.8)
