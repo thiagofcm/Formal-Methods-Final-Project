@@ -2,13 +2,14 @@
 
 Stage 1: the original labeled MDP, a simulator, and headless MP4 rendering of
 trajectories. Stage 2: co-safe LTL task specifications translated to DFAs with
-Spot. Stage 3: the product MDP. No planning or optimization objective yet.
+Spot. Stage 3: the product MDP. Stage 4: discounted reachability planning (value
+iteration, greedy policy) and Monte Carlo policy evaluation. No constrained MDP yet.
 
 ## Setup
 ```bash
 source /apps/anaconda/settings          # makes conda available on this machine
 conda create -n formal-methods-robot -c conda-forge python=3.12 \
-    pyyaml matplotlib imageio-ffmpeg pytest spot graphviz -y   # first time only
+    pyyaml numpy matplotlib imageio-ffmpeg pytest spot graphviz -y   # first time only
 conda activate formal-methods-robot
 pip install -e . --no-deps
 pytest -q
@@ -16,7 +17,12 @@ python scripts/draw_automata.py                 # example LTL formulas -> diagra
 python scripts/draw_automata.py "F(at_B & F at_D)"
 python scripts/make_videos.py                   # all scenarios -> videos/*.mp4
 python scripts/make_videos.py --only 04_battery_depletion
+python scripts/plan.py "F(at_B & F at_D)" --gamma 0.95          # values + policy
+python scripts/evaluate_policy.py "F(at_B & F at_D)" --location A --battery 100 --gamma 0.95
 ```
+If `PYTHONPATH` points at another Python installation (e.g. ROS), clear it
+(`unset PYTHONPATH`) before running pytest. `PYTHONDONTWRITEBYTECODE=1` avoids
+writing `__pycache__` files.
 
 ## Model (`robot_env/model.py`)
 - **States** `State(location, battery)`, battery ∈ {0..capacity}, plus absorbing `FAILURE`.
@@ -35,6 +41,9 @@ python scripts/make_videos.py --only 04_battery_depletion
 | `robot_env/automaton.py` | `TaskDFA`: pure-Python DFA over label sets (step/run/accepts, traps, minimization, DOT) |
 | `robot_env/ltl.py` | co-safe LTL → `TaskDFA` via Spot (the only module importing Spot) |
 | `robot_env/product_mdp.py` | `ProductMDP`: faithful product M × A of a `RobotMDP` and a `TaskDFA` |
+| `robot_env/planning.py` | discounted reachability: value iteration, greedy policy, exact policy check (`plan`) |
+| `robot_env/evaluation.py` | Monte Carlo rollouts of a `Plan` in `RobotEnv`, metrics, CSV output |
+| `scripts/plan.py`, `scripts/evaluate_policy.py` | command-line planner and evaluator |
 | `robot_env/render/video.py` | headless MP4 renderer (matplotlib + ffmpeg) |
 | `configs/four_rooms.yaml` | default environment |
 | `configs/scenarios.yaml` | validation scenarios (seed, initial state, random or scripted actions) |
@@ -98,3 +107,74 @@ prod.transitions(prod.initial_state, Action.move("B"))
   FAILURE keeps none. `is_accepting`, `is_trap`, `is_failure` are separate;
   `is_terminal` (any of the three) tells execution logic where to stop.
 - A new mission from the current physical state s: `ProductMDP(mdp, new_dfa).lift(s)`.
+
+## Planning: discounted reachability (`robot_env/planning.py`)
+Product states are x = (ℓ, b, q). A state is **successful** iff q is accepting
+*and* the robot has not failed; physical failure (`FAILURE`, even with an
+accepting q) and DFA traps are failures. For 0 < γ < 1 the objective is
+
+    V^π(x) = E^π_x[ γ^T · 1{success} ],   T = number of actions until success,
+
+i.e. the probability of completing the mission, discounted so that earlier
+completion is worth more. There are no immediate rewards or energy penalties.
+The optimal value V* is the unique fixed point of
+
+    V(x) = 1                                   x successful         (fixed)
+    V(x) = 0                                   x failure or trap    (fixed)
+    V(x) = max_a γ Σ_x' P(x'|x,a) V(x')        otherwise
+
+- **Value iteration**: synchronous updates from V₀ = 1 on successful states and 0
+  elsewhere, over the whole product S × Q (one plan serves every initial state).
+- **Convergence**: the Bellman operator is a γ-contraction, so with
+  `bellman_residual` = ‖V_{k+1} − V_k‖∞, `error_bound = bellman_residual / (1 − γ)`
+  bounds ‖V − V*‖∞; iteration stops when `error_bound ≤ accuracy` (default 1e-8).
+- **Policy**: greedy, π(x) = argmax_a γ Σ P(x'|x,a) V(x'), ties broken by the
+  MDP's action order. Only γ < 1 is supported: there a self-loop (e.g. recharging
+  at full battery) is worth γV < V, so greedy ties cannot hide non-progressing
+  cycles. Standard reachability (γ = 1) would need extra care and is not implemented.
+- **Verification**: the policy's exact value V^π is obtained by solving the linear
+  system (I − γP_π)v = γP_π 1_success; `plan()` raises if ‖V^π − V‖∞ exceeds the
+  theoretical bound `error_bound·(1+γ)/(1−γ)`. `plan.check.suboptimality_bound`
+  certifies max(V* − V^π).
+
+```python
+from robot_env import RobotMDP, State, load_config
+from robot_env.planning import plan
+
+mdp = RobotMDP(load_config("configs/four_rooms.yaml"))
+p = plan("F(at_B & F at_D)", mdp, gamma=0.95)      # LTL -> DFA -> product -> VI -> policy
+x0 = p.lift(State("A", 100))                       # <(A, 100), q0>
+p.value(x0), p.action(x0), p.q_values(x0)          # 0.9025, move(B), {...}
+p.vi.iterations, p.vi.error_bound, p.check.max_gap
+```
+
+## Policy evaluation (`robot_env/evaluation.py`, `scripts/evaluate_policy.py`)
+The policy is computed once, then executed for N episodes in `RobotEnv` (one
+seeded RNG stream across episodes); the DFA state is tracked with q' = δ(q, L(s')).
+After the initial state and after each action, the episode ends with
+**success** (successful product state) or **failure** (FAILURE or a DFA trap),
+checked before **truncation** (`--max-actions` actions executed). The action
+limit is only an evaluation safeguard and plays no part in planning.
+
+```bash
+python scripts/evaluate_policy.py "F(at_B & F at_D)" --location A --battery 100 \
+    --gamma 0.95 --episodes 100 --max-actions 1000 --seed 0
+```
+Options: `--config`, `--accuracy`, `--out-root evaluations`, `--out <folder>`.
+Defaults: 100 episodes, 1000 actions, seed 0; location and battery default to
+the config's initial state. Output: `evaluations/<run>/` with
+`<run> = <formula slug>__<room><battery>__g<γ>__seed<seed>`:
+
+- `episodes.csv`: outcome, failure reason (`battery` / `trap`), actions, energy,
+  recharges, discounted return, final state, executed actions.
+- `summary.csv` (one row): configuration, planning diagnostics (VI iterations,
+  residual, error bound, policy gap), predicted V(x0) and V^π(x0), success /
+  failure / truncation rates (%), empirical discounted value (mean of γ^actions
+  over successes, 0 otherwise) with its standard error, and mean / population
+  std of actions, energy and recharges over successful episodes (`_success`,
+  empty if none succeeded) and over all episodes (`_all`).
+
+Energy of a failing transition is counted as min(cost, battery): the robot
+cannot draw more than it has (the sampled cost and dynamics are unchanged).
+The empirical discounted value estimates V^π(x0) = V(x0); truncated episodes
+count 0, so heavy truncation biases it downwards.

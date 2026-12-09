@@ -3,7 +3,7 @@ name = "robot-env"
 version = "0.1.0"
 description = "Battery-constrained robot navigation MDP with stochastic energy costs"
 requires-python = ">=3.10"
-dependencies = ["pyyaml>=6"]  # LTL translation also needs Spot (conda-forge: spot)
+dependencies = ["pyyaml>=6", "numpy>=1.24"]  # LTL translation also needs Spot (conda-forge: spot)
 
 [project.optional-dependencies]
 viz = ["matplotlib>=3.7", "imageio-ffmpeg>=0.4"]
