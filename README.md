@@ -1,8 +1,8 @@
 # Battery-constrained robot navigation — environment
 
 Stage 1: the original labeled MDP, a simulator, and headless MP4 rendering of
-trajectories. Stage 2 (in progress): co-safe LTL task specifications translated
-to DFAs with Spot. No product MDP or planning yet.
+trajectories. Stage 2: co-safe LTL task specifications translated to DFAs with
+Spot. Stage 3: the product MDP. No planning or optimization objective yet.
 
 ## Setup
 ```bash
@@ -34,6 +34,7 @@ python scripts/make_videos.py --only 04_battery_depletion
 | `robot_env/rollout.py` | random / scripted action sources, `run_episode` → `Trajectory` |
 | `robot_env/automaton.py` | `TaskDFA`: pure-Python DFA over label sets (step/run/accepts, traps, minimization, DOT) |
 | `robot_env/ltl.py` | co-safe LTL → `TaskDFA` via Spot (the only module importing Spot) |
+| `robot_env/product_mdp.py` | `ProductMDP`: faithful product M × A of a `RobotMDP` and a `TaskDFA` |
 | `robot_env/render/video.py` | headless MP4 renderer (matplotlib + ffmpeg) |
 | `configs/four_rooms.yaml` | default environment |
 | `configs/scenarios.yaml` | validation scenarios (seed, initial state, random or scripted actions) |
@@ -80,3 +81,20 @@ dfa.run([mdp.labels(State("A", 50)), mdp.labels(State("B", 30)), mdp.labels(Stat
 - Translation: Spot builds a deterministic, complete, terminal Büchi automaton;
   states of accepting SCCs become DFA accepting states; edge conditions are
   evaluated on each letter of the MDP's alphabet; the result is minimized.
+
+## Product MDP (`robot_env/product_mdp.py`)
+```python
+from robot_env.product_mdp import ProductMDP
+
+prod = ProductMDP(mdp, ltl_to_dfa("F(at_B & F at_D)", alphabet))
+prod.initial_state                       # <(A, 100), q0>  = (s0, delta(q_init, L(s0)))
+prod.transitions(prod.initial_state, Action.move("B"))
+# (ProductOutcome(0.6, <(B, 87), q1>, 13), ProductOutcome(0.4, <(B, 62), q1>, 38))
+```
+- States: the full Cartesian product S × Q (`states()`), plus `reachable_states()`.
+- Actions are the MDP's; each physical outcome (p, s', cost) becomes
+  (p, (s', delta(q, L(s'))), cost).
+- Faithful construction: accepting and trap states keep their actions and
+  FAILURE keeps none. `is_accepting`, `is_trap`, `is_failure` are separate;
+  `is_terminal` (any of the three) tells execution logic where to stop.
+- A new mission from the current physical state s: `ProductMDP(mdp, new_dfa).lift(s)`.
