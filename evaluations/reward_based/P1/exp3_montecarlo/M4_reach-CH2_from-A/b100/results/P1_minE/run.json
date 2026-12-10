@@ -1,0 +1,11 @@
+{
+ "experiment_id": "M4-b100-P1_minE",
+ "policy_file": "b100/policies/P1_minE.json",
+ "episodes": 1000,
+ "seed": 0,
+ "action_seed": 1592590336,
+ "max_actions": 1000,
+ "gamma": 0.95,
+ "seconds": 0.14,
+ "policy_type": "deterministic"
+}

@@ -6,8 +6,10 @@
 
 Same scenario space as explore_scenarios.py (245 formulas of five families x 9
 initial locations x batteries 25/50/75/100 on --config, discount --gamma).
-For every feasible scenario robot_env.policy_sets.analyze_policy_sets computes,
-for P1-P4's full sets of optimal stationary randomized policies, the ranges of
+Reward-based reformulation, P1 only (R = 1 on entering the accepting set,
+zero terminal values). For every feasible scenario
+robot_env.policy_sets.analyze_p1_set computes, for P1's full set of
+discounted-reachability-optimal stationary randomized policies, the ranges of
 success probability, discounted reachability, expected energy, actions and
 recharges, distinguishing attained bounds, unattained infima / suprema and
 unbounded quantities (with the end components responsible), and runs its
@@ -47,7 +49,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from explore_scenarios import BATTERIES, FAMILIES, missions, progress, write_csv  # noqa: E402
 
-SETS = ("P1", "P2", "P3", "P4")
+SETS = ("P1",)   # reward-based reformulation: P1 only
 METRICS = ("success", "discounted", "energy", "actions", "recharges")
 TOL = 1e-9
 E_MAT_ABS, E_MAT_REL = 1.0, 0.02
@@ -66,12 +68,10 @@ def run_job(job) -> list[dict]:
     from robot_env import RobotMDP, State, load_config
     from robot_env.mission import FAIL_TRAP
     from robot_env.planning import plan
-    from robot_env.policy_sets import analyze_policy_sets
-    from robot_env.reachability_planning import plan_reachability_product
+    from robot_env.policy_sets import analyze_p1_set
 
     mdp = RobotMDP(load_config(config))
     p1 = plan(formula, mdp, gamma)
-    p2 = plan_reachability_product(p1.product, _compiled=p1._c)
     rows = []
     for b in BATTERIES:
         t = time.perf_counter()
@@ -86,8 +86,9 @@ def run_job(job) -> list[dict]:
             row["status"] = "infeasible"
         else:
             try:
-                sets = analyze_policy_sets(p1, p2, State(loc, b), gamma)
+                sets = analyze_p1_set(p1, State(loc, b), gamma)
                 row["status"] = "comparative"
+                row["V_star"] = p1.policy_value(x0)
                 for k, s in sets.items():
                     kinds = Counter(ec_kind(ec, mdp.capacity) for ec in s.end_components)
                     row.update({f"{k}_mask_separated": s.mask.separated,
@@ -96,7 +97,9 @@ def run_job(job) -> list[dict]:
                                 f"{k}_region_states": s.region_states,
                                 f"{k}_end_components": len(s.end_components),
                                 **{f"{k}_ec_{kind}": kinds.get(kind, 0)
-                                   for kind in ("free_self_loop", "zero_energy", "energy_cycle")}})
+                                   for kind in ("free_self_loop", "zero_energy", "energy_cycle")},
+                                f"{k}_minE_actions_min": s.checks["minE_actions_min"],
+                                f"{k}_minE_success_max": s.checks["minE_success_max"]})
                     for m in METRICS:
                         r = s.ranges[m]
                         mech = sorted({ec_kind(ec, mdp.capacity) for ec in r.unbounded_by})
@@ -113,51 +116,33 @@ def run_job(job) -> list[dict]:
     return rows
 
 
-# ------------------------------------------------------------------ flags
+# ------------------------------------------------------------------ flags (P1 only)
 def add_flags(r: dict) -> None:
-    v2 = r["P2_success_lo"]
-    r["V2"] = v2
-    r["p1_success_gap_guaranteed"] = v2 - r["P1_success_hi"]   # every P1 policy loses at least this
-    r["p1_success_gap_worst"] = v2 - r["P1_success_lo"]        # some P1 policy loses this much
-    r["p1_success_all_lower"] = r["p1_success_gap_guaranteed"] > TOL
-    r["p1_success_some_lower"] = r["p1_success_gap_worst"] > TOL and not r["p1_success_all_lower"]
-    r["p1_success_never_lower"] = not (r["p1_success_all_lower"] or r["p1_success_some_lower"])
-    r["p1_fewer_actions"] = r["P1_actions_hi"] < r["P2_actions_lo"] - TOL  # every P1 policy is faster than any P2 one
-    r["p1_tradeoff"] = r["p1_success_all_lower"] and r["p1_fewer_actions"]
+    """Trade-offs among discounted-reachability-optimal policies (P1's set)."""
+    r["p1_success_variable"] = not r["P1_success_fixed"]
+    r["p1_success_spread"] = r["P1_success_hi"] - r["P1_success_lo"]
+    r["p1_success_below_one"] = r["P1_success_hi"] < 1.0 - TOL
     r["p1_energy_variable"] = not r["P1_energy_fixed"]
-    r["p4_saving"] = r["P1_energy_hi"] - r["P4_energy_lo"]
-    r["p4_saving_rel"] = r["p4_saving"] / r["P1_energy_hi"] if r["P1_energy_hi"] > 0 else 0.0
-    r["p4_saving_material"] = r["p4_saving"] >= E_MAT_ABS and r["p4_saving_rel"] >= E_MAT_REL
+    r["p1_energy_spread"] = r["P1_energy_hi"] - r["P1_energy_lo"]
+    r["p1_energy_spread_rel"] = r["p1_energy_spread"] / r["P1_energy_hi"] if r["P1_energy_hi"] > 0 else 0.0
+    r["p1_energy_spread_material"] = r["p1_energy_spread"] >= E_MAT_ABS and r["p1_energy_spread_rel"] >= E_MAT_REL
     r["p1_actions_variable"] = not r["P1_actions_fixed"]
+    r["p1_actions_spread"] = r["P1_actions_hi"] - r["P1_actions_lo"]
     r["p1_recharges_variable"] = not r["P1_recharges_fixed"]
-    for m in ("energy", "actions", "recharges"):
-        r[f"p2_{m}_unbounded"] = r[f"P2_{m}_unbounded"]
-        r[f"p3_{m}_unbounded"] = r[f"P3_{m}_unbounded"]
-    r["p2_energy_variable"] = not r["P2_energy_fixed"]
-    r["p2_all_unbounded"] = all(r[f"P2_{m}_unbounded"] for m in ("energy", "actions", "recharges"))
-    r["p3_removes_energy_variability"] = r["p2_energy_variable"]  # P3's energy is fixed by definition
-    r["p3_keeps_unbounded"] = r["p3_removes_energy_variability"] and (r["P3_actions_unbounded"]
-                                                                      or r["P3_recharges_unbounded"])
-    r["p3_fully_determined"] = all(r[f"P3_{m}_fixed"] for m in METRICS)
-    r["p3_unbounded_only_free_self_loop"] = (r["P3_actions_unbounded"]
-                                             and r["P3_actions_mechanism"] == "free_self_loop")
-    r["p2_energy_unbounded_by_energy_cycle"] = "energy_cycle" in r["P2_energy_mechanism"]
-    r["p2_disc_inf_zero"] = r["P2_discounted_lo"] <= TOL
-    r["p2_disc_inf_unattained"] = not r["P2_discounted_lo_att"]
-    r["p3_disc_inf_unattained"] = not r["P3_discounted_lo_att"]
-    r["p2_necessary_recharges"] = r["P2_recharges_lo"] > TOL
     r["p1_recharges"] = r["P1_recharges_hi"] > TOL
-    r["all_differences"] = r["p1_success_all_lower"] and r["p1_energy_variable"] and r["p2_energy_variable"]
+    r["p1_necessary_recharges"] = r["P1_recharges_lo"] > TOL
+    # lexicographic probes over P1's min-energy face
+    r["p1_energy_actions_gap"] = max(0.0, r["P1_minE_actions_min"] - r["P1_actions_lo"])
+    r["p1_energy_actions_tradeoff"] = r["p1_energy_actions_gap"] > TOL * max(1.0, r["P1_actions_lo"])
+    r["p1_energy_success_gap"] = max(0.0, r["P1_success_hi"] - r["P1_minE_success_max"])
+    r["p1_energy_success_tradeoff"] = r["p1_energy_success_gap"] > TOL
+    r["p1_bounded"] = not any(r[f"P1_{m}_unbounded"] for m in METRICS)
     r["all_certain"] = all(r[f"{k}_{m}_certain"] for k in SETS for m in METRICS)
 
 
-FLAGS = ["p1_success_all_lower", "p1_success_some_lower", "p1_success_never_lower", "p1_tradeoff",
-         "p1_energy_variable", "p4_saving_material", "p1_actions_variable", "p1_recharges_variable",
-         "p2_energy_unbounded", "p2_actions_unbounded", "p2_recharges_unbounded", "p2_all_unbounded",
-         "p2_energy_unbounded_by_energy_cycle", "p3_removes_energy_variability", "p3_keeps_unbounded",
-         "p3_actions_unbounded", "p3_recharges_unbounded", "p3_unbounded_only_free_self_loop",
-         "p3_fully_determined", "p2_disc_inf_zero", "p2_disc_inf_unattained", "p3_disc_inf_unattained",
-         "p2_necessary_recharges", "p1_recharges", "all_differences", "all_certain"]
+FLAGS = ["p1_success_variable", "p1_success_below_one", "p1_energy_variable", "p1_energy_spread_material",
+         "p1_actions_variable", "p1_recharges_variable", "p1_recharges", "p1_necessary_recharges",
+         "p1_energy_actions_tradeoff", "p1_energy_success_tradeoff", "p1_bounded", "all_certain"]
 
 
 def frequencies(rows: list[dict]) -> list[dict]:
@@ -183,10 +168,11 @@ def _q(vals: list[float], p: float) -> float:
     return vals[min(len(vals) - 1, max(0, int(math.ceil(p * len(vals))) - 1))]
 
 
-DIST = [("p1_success_gap_guaranteed", "p1_success_all_lower"), ("p1_success_gap_worst", "p1_success_some_lower"),
-        ("p4_saving", "p1_energy_variable"), ("p4_saving_rel", "p1_energy_variable"),
-        ("P2_actions_lo", None), ("P1_actions_hi", None), ("P2_recharges_lo", None),
-        ("P2_energy_lo", None), ("P1_energy_hi", None)]
+DIST = [("p1_energy_spread", "p1_energy_variable"), ("p1_energy_spread_rel", "p1_energy_variable"),
+        ("p1_success_spread", "p1_success_variable"), ("p1_actions_spread", "p1_actions_variable"),
+        ("p1_energy_actions_gap", "p1_energy_actions_tradeoff"),
+        ("p1_energy_success_gap", "p1_energy_success_tradeoff"),
+        ("V_star", None), ("P1_success_hi", None), ("P1_actions_hi", None), ("P1_energy_hi", None)]
 
 
 def distributions(rows: list[dict]) -> list[dict]:
@@ -204,13 +190,11 @@ def distributions(rows: list[dict]) -> list[dict]:
 
 # ------------------------------------------------------------------ representatives
 CATEGORIES = {
-    "success_sacrifice": ("p1_tradeoff", lambda r: r["p1_success_gap_guaranteed"]),
-    "p4_energy_saving": ("p4_saving_material", lambda r: r["p4_saving_rel"]),
-    "p3_resolves_p2": ("p3_fully_determined", lambda r: float(r["p2_energy_unbounded"])),
-    "p3_free_recharge_only": ("p3_unbounded_only_free_self_loop", lambda r: float(r["p2_energy_unbounded"])),
-    "necessary_recharges": ("p2_necessary_recharges", lambda r: r["P2_recharges_lo"]),
-    "all_differences": ("all_differences", lambda r: min(r["p1_success_gap_guaranteed"] / 0.03,
-                                                          r["p4_saving_rel"] / 0.2)),
+    "energy_spread": ("p1_energy_spread_material", lambda r: r["p1_energy_spread_rel"]),
+    "success_spread": ("p1_success_variable", lambda r: r["p1_success_spread"]),
+    "energy_vs_actions": ("p1_energy_actions_tradeoff", lambda r: r["p1_energy_actions_gap"]),
+    "energy_vs_success": ("p1_energy_success_tradeoff", lambda r: r["p1_energy_success_gap"]),
+    "necessary_recharges": ("p1_necessary_recharges", lambda r: r["P1_recharges_lo"]),
 }
 SIMPLE = {f: i for i, f in enumerate(FAMILIES)}
 
@@ -246,7 +230,8 @@ def table(r: dict) -> list[str]:
 
 def summary_md(rows, freq, dists, reps, elapsed, workers, args) -> str:
     comp = [r for r in rows if r["status"] == "comparative"]
-    L = [f"# Optimal policy-set search: {Path(args.config).name}, gamma {args.gamma}", "",
+    L = [f"# Optimal policy-set search (P1, reward-based formulation): {Path(args.config).name}, "
+         f"gamma {args.gamma}", "",
          f"{len(rows)} scenarios ({len({r['formula'] for r in rows})} formulas x 9 locations x batteries "
          f"{list(BATTERIES)}); exact ranges over all optimal stationary randomized policies; "
          f"{elapsed:.0f} s on {workers} workers. Notation: single value = fixed; [a, b] attained; "
@@ -260,17 +245,12 @@ def summary_md(rows, freq, dists, reps, elapsed, workers, args) -> str:
                                                  else " (every consistency check passed)"),
           f"Mask separation (no possible false optimal action): {sum(r['all_certain'] for r in comp)} of "
           f"{len(comp)} comparative scenarios.", ""]
-    groups = [("P1 vs P2: success", ["p1_success_all_lower", "p1_success_some_lower", "p1_success_never_lower",
-                                     "p1_tradeoff"]),
-              ("P1 / P4: energy", ["p1_energy_variable", "p4_saving_material", "p1_actions_variable",
-                                   "p1_recharges_variable", "p1_recharges"]),
-              ("P2: unboundedness", ["p2_energy_unbounded", "p2_actions_unbounded", "p2_recharges_unbounded",
-                                     "p2_all_unbounded", "p2_energy_unbounded_by_energy_cycle",
-                                     "p2_necessary_recharges"]),
-              ("P3", ["p3_removes_energy_variability", "p3_keeps_unbounded", "p3_actions_unbounded",
-                      "p3_recharges_unbounded", "p3_unbounded_only_free_self_loop", "p3_fully_determined"]),
-              ("Discounted reachability", ["p2_disc_inf_zero", "p2_disc_inf_unattained", "p3_disc_inf_unattained"]),
-              ("Combined", ["all_differences"])]
+    groups = [("P1: variability within the optimal set", ["p1_success_variable", "p1_energy_variable",
+                                                           "p1_energy_spread_material", "p1_actions_variable",
+                                                           "p1_recharges_variable"]),
+              ("P1: lexicographic trade-offs", ["p1_energy_actions_tradeoff", "p1_energy_success_tradeoff"]),
+              ("P1: recharges, risk and boundedness", ["p1_recharges", "p1_necessary_recharges",
+                                                       "p1_success_below_one", "p1_bounded"])]
     for title, cols in groups:
         L += [f"## {title} (% of comparative scenarios)", "",
               "| family | battery | n | " + " | ".join(cols) + " |", "|---" * (len(cols) + 3) + "|"]
@@ -298,7 +278,8 @@ def main() -> None:
     ap.add_argument("--gamma", type=float, default=0.95)
     ap.add_argument("--pilot", action="store_true")
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
-    ap.add_argument("--out", default=str(ROOT / "evaluations" / "policy_set_search" / "grid_onediag_g0.95"))
+    ap.add_argument("--out", default=str(ROOT / "evaluations" / "reward_based" / "P1"
+                                         / "exp2_scenario_analysis" / "raw_search"))
     args = ap.parse_args()
 
     from robot_env import load_config

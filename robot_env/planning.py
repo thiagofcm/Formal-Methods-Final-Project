@@ -1,53 +1,58 @@
 """P1 - discounted reachability on the product MDP: value iteration and policy extraction.
 
-Objective
-    For a co-safe mission and a discount factor 0 < gamma < 1, the value of a
-    policy pi from product state x = (l, b, q) is
+Reward-based formulation
+    Product states s = (l, b, q). The accepting set F contains the states with an
+    accepting DFA state and no physical failure. The transition reward is
 
-        V^pi(x) = E^pi_x[ gamma^T * 1{success} ],
+        R(s, a, s') = 1  if s not in F and s' in F,   0 otherwise,
 
-    where T is the number of actions until the run first enters a successful
-    state. A product state is *successful* iff its DFA state is accepting AND its
-    physical state is not FAILURE. There are no immediate rewards or energy
-    penalties: the discount alone makes earlier completion worth more.
+    so physical failure, a DFA trap or an impossible state earn nothing. The
+    expected immediate reward is r(s, a) = sum_{s' in F} P(s'|s,a) (actions are
+    only defined on nonterminal states, so s is never in F). For 0 < gamma < 1
+    the value of a policy pi is
 
-Terminal states (fixed values, no action)
-    success     accepting DFA state, no physical failure           V = 1
-    failure     physical FAILURE (any DFA state, even accepting),  V = 0
-                a DFA trap, or a state from which the mission is
-                *impossible*: no sequence of positive-probability
-                transitions leads to success.
+        V^pi(s) = E^pi_s[ sum_{t>=0} gamma^t r(s_t, a_t) ] = E^pi_s[ gamma^(T-1) 1{success} ],
+
+    where T is the number of actions until the run first enters a terminal state:
+    a success after n actions is worth gamma^(n-1) (one deterministic step: 1).
+
+Terminal states (zero continuation value, no action)
+    success     accepting DFA state, no physical failure
+    failure     physical FAILURE (any DFA state, even accepting), a DFA trap, or a
+                state from which the mission is *impossible*: no sequence of
+                positive-probability transitions leads to success.
     Impossibility is decided exactly, by backward graph reachability from the
-    successful states, not by thresholding V: for gamma < 1, V*(x) = 0 iff
-    success is unreachable in the graph, so genuinely zero reachability is
-    never confused with a small positive value. Planning and evaluation use the
-    same classification (Plan.is_terminal / Plan.failure_reason).
+    successful states, not by thresholding V: for gamma < 1, V*(s) = 0 iff
+    success is unreachable in the graph. Planning and evaluation use the same
+    classification (Plan.is_terminal / Plan.failure_reason). A mission whose
+    initial state is already successful is trivially satisfied (value 0 by the
+    formula: no transition earns the reward); experiments report it separately.
 
     The optimal value V* = max_pi V^pi is the unique fixed point of
-        V(x) = 1 / 0                                     x terminal (success / failure)
-        V(x) = max_a  gamma * sum_x' P(x' | x, a) V(x')  otherwise.
+        V(s) = 0                                                     s terminal
+        V(s) = max_a [ r(s,a) + gamma * sum_s' P(s' | s, a) V(s') ]   otherwise.
 
 Value iteration
-    Synchronous (Jacobi) updates from V_0 = 1 on successful states, 0 elsewhere.
-    The Bellman operator is a gamma-contraction in the sup norm, so with the
-    residual r_k = ||V_{k+1} - V_k||_inf,
+    Synchronous (Jacobi) updates from V_0 = 0. The Bellman operator is a
+    gamma-contraction in the sup norm, so with the residual r_k = ||V_{k+1} - V_k||_inf,
 
         ||V_{k+1} - V*||_inf  <=  gamma r_k / (1 - gamma)  <=  r_k / (1 - gamma) =: error_bound,
 
     and iteration stops once error_bound <= accuracy.
 
 Policy extraction
-    Greedy: pi(x) = argmax_a gamma * sum_x' P(x'|x,a) V(x'), ties broken by the
-    MDP's action order (deterministic). With gamma < 1 a greedy policy cannot
-    stall in a cycle that looks optimal: a self-loop at a state worth V > 0 is
-    worth only gamma V < V.
+    Greedy: pi(s) = argmax_a [ r(s,a) + gamma * sum_s' P(s'|s,a) V(s') ], ties
+    broken by the MDP's action order (deterministic). With gamma < 1 a greedy
+    policy cannot stall in a cycle that looks optimal: a self-loop (reward 0) at
+    a state worth V > 0 is worth only gamma V < V.
 
 Verification
     V^pi is computed exactly by solving the linear system
-    (I - gamma P_pi) v = gamma P_pi 1_success over the nonterminal states and
-    compared with V. Theory guarantees ||V^pi - V||_inf <= error_bound (1 + gamma) / (1 - gamma);
-    exceeding that (plus a 1e-9 slack for the linear solve) raises an error.
-    Since V* <= V + error_bound, the quantity max_x (V(x) + error_bound - V^pi(x))
+    (I - gamma P_pi) v = r_pi over the nonterminal states (r_pi(s) = the
+    one-step probability of entering F) and compared with V. Theory guarantees
+    ||V^pi - V||_inf <= error_bound (1 + gamma) / (1 - gamma); exceeding that
+    (plus a 1e-9 slack for the linear solve) raises an error.
+    Since V* <= V + error_bound, the quantity max_s (V(s) + error_bound - V^pi(s))
     certifies how far pi is from optimal.
 
 Energy and termination (policy_energy)
@@ -254,7 +259,7 @@ class Plan:
         """Planner-specific optimality checks (P1: value-iteration certificate and policy gap)."""
         out: dict[str, Any] = {
             "planner": self.planner,
-            "objective": "discounted reachability",
+            "objective": "discounted reachability (reward-based: R = 1 on entering F)",
             "gamma": self.gamma,
             "vi_accuracy": self.vi.accuracy,
             "vi_iterations": self.vi.iterations,
@@ -298,7 +303,7 @@ def value_iteration(
     max_iter: int = DEFAULT_MAX_ITER,
     _compiled: _Compiled | None = None,
 ) -> tuple[np.ndarray, ValueIterationResult]:
-    """Synchronous discounted-reachability value iteration on the product MDP."""
+    """Synchronous value iteration of the reward-based discounted reachability (V_0 = 0)."""
     _check_gamma(gamma)
     if not accuracy > 0:
         raise ValueError(f"accuracy must be positive, got {accuracy}")
@@ -330,7 +335,7 @@ def _greedy_pairs(c: _Compiled, v: np.ndarray, gamma: float) -> np.ndarray:
 
 
 def _evaluate_policy(c: _Compiled, pairs: np.ndarray, gamma: float) -> np.ndarray:
-    """Exact V^pi: solve (I - gamma P_pi) v = gamma P_pi 1_success on the decision states."""
+    """Exact V^pi: solve (I - gamma P_pi) v = r_pi on the decision states (v = 0 on terminal states)."""
     v = c.v0.copy()
     n = len(c.decision)
     if n == 0:
@@ -347,7 +352,7 @@ def _evaluate_policy(c: _Compiled, pairs: np.ndarray, gamma: float) -> np.ndarra
     a = np.eye(n)
     np.add.at(a, (rows[inner], cols[inner]), -gamma * prob[inner])
     b = np.zeros(n)
-    np.add.at(b, rows[~inner], gamma * prob[~inner] * c.v0[cols_state[~inner]])
+    np.add.at(b, rows[~inner], prob[~inner] * c.success[cols_state[~inner]])  # r_pi: one-step entry into F
     v[c.decision] = np.linalg.solve(a, b)
     return v
 

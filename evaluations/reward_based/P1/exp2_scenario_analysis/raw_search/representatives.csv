@@ -1,0 +1,30 @@
+category,scope,rank,score,batteries_with_flag,family,formula,location,battery,P1_success,P1_discounted,P1_energy,P1_actions,P1_recharges
+energy_spread,all,1,0.5121951219512195,4,ordered,F(at_A & F at_CH),B,25,1,0.7738,"[40, 82]",6,1
+energy_spread,all,2,0.5121951219512195,4,delivery,F(at_B & F(at_A & F at_CH)),B,25,1,0.7738,"[40, 82]",6,1
+energy_spread,all,3,0.47993905535804976,4,delivery,F(at_E & F(at_A & F at_CH)),A,50,1,0.6634,"[64, 123.1]",9,1
+energy_spread,all,4,0.4745762711864407,4,unordered,F at_A & F at_CH,D,100,1,0.9025,"[31, 59]",3,0
+energy_spread,all,5,0.46784565916398735,4,ordered,F(at_A & F at_CH),CH2,25,0.97,0.7506,"[46.34, 87.08]","[5.85, 5.88]","[0.97, 1]"
+energy_spread,single,1,0.4666666666666667,4,single,F at_A,E,100,1,0.9025,"[24, 45]",3,0
+energy_spread,ordered,1,0.5121951219512195,4,ordered,F(at_A & F at_CH),B,25,1,0.7738,"[40, 82]",6,1
+energy_spread,unordered,1,0.4745762711864407,4,unordered,F at_A & F at_CH,D,100,1,0.9025,"[31, 59]",3,0
+energy_spread,delivery,1,0.5121951219512195,4,delivery,F(at_B & F(at_A & F at_CH)),B,25,1,0.7738,"[40, 82]",6,1
+energy_spread,restricted,1,0.4666666666666667,4,restricted,!at_C U at_A,E,100,1,0.9025,"[24, 45]",3,0
+success_spread,all,1,0.030000000000000582,1,delivery,F(at_CH2 & F(at_C & F at_CH)),D,100,"[0.97, 1]",0.713,"[95, 104.5]","[6.85, 7.6]","[0.6, 1]"
+success_spread,delivery,1,0.030000000000000582,1,delivery,F(at_CH2 & F(at_C & F at_CH)),D,100,"[0.97, 1]",0.713,"[95, 104.5]","[6.85, 7.6]","[0.6, 1]"
+energy_vs_actions,all,1,0.7500000000000027,1,delivery,F(at_CH2 & F(at_C & F at_CH)),D,100,"[0.97, 1]",0.713,"[95, 104.5]","[6.85, 7.6]","[0.6, 1]"
+energy_vs_actions,all,2,0.0600000000000005,1,unordered,F at_A & F at_CH2,C,100,0.97,0.7901,"[62.17, 84.24]","[4.94, 5]",0
+energy_vs_actions,all,3,0.05182499999999912,1,delivery,F(at_D & F(at_CH2 & F at_CH)),CH2,75,0.9127,0.7062,"[89.96, 92.59]","[5.799, 5.851]","[0.9482, 1]"
+energy_vs_actions,all,4,0.020624999999999893,1,delivery,F(at_A & F(at_CH2 & F at_CH)),CH,50,0.9409,0.6916,"[64.25, 84]","[6.949, 6.97]","[0.9794, 1]"
+energy_vs_actions,all,5,0.011249999999999538,1,delivery,F(at_D & F(at_CH2 & F at_CH)),E,75,0.9409,0.7328,"[83.63, 85.64]","[5.822, 5.845]","[0.8525, 0.875]"
+energy_vs_actions,unordered,1,0.0600000000000005,1,unordered,F at_A & F at_CH2,C,100,0.97,0.7901,"[62.17, 84.24]","[4.94, 5]",0
+energy_vs_actions,delivery,1,0.7500000000000027,1,delivery,F(at_CH2 & F(at_C & F at_CH)),D,100,"[0.97, 1]",0.713,"[95, 104.5]","[6.85, 7.6]","[0.6, 1]"
+necessary_recharges,all,1,2.0,4,delivery,F(at_C & F(at_F & F at_CH)),A,50,1,0.5688,"[133, 171]",12,2
+necessary_recharges,all,2,2.0,4,delivery,F(at_C & F(at_F & F at_CH)),B,25,1,0.5987,"[125, 142]",11,2
+necessary_recharges,all,3,2.0,4,delivery,F(at_C & F(at_F & F at_CH)),CH,50,1,0.6302,"[117, 134]",10,2
+necessary_recharges,all,4,2.0,4,delivery,F(at_C & F(at_F & F at_CH)),CH2,50,1,0.6302,"[131, 141]",10,2
+necessary_recharges,all,5,2.0,4,delivery,F(at_C & F(at_F & F at_CH)),D,50,1,0.5987,"[139, 156]",11,2
+necessary_recharges,single,1,1.0,2,single,F at_C,F,50,1,0.8145,"[60, 67]",5,1
+necessary_recharges,ordered,1,1.625,4,ordered,F(at_C & F at_F),CH2,50,1,0.7121,"[95.31, 98.75]",7.625,1.625
+necessary_recharges,unordered,1,1.0,4,unordered,F at_C & F at_D,G,75,1,0.7738,"[89, 96]",6,1
+necessary_recharges,delivery,1,2.0,4,delivery,F(at_C & F(at_F & F at_CH)),A,50,1,0.5688,"[133, 171]",12,2
+necessary_recharges,restricted,1,1.0,3,restricted,!at_CH U at_A,CH2,75,1,0.8145,"[50, 67]",5,1

@@ -1,0 +1,11 @@
+{
+ "experiment_id": "M3-b050-P1_maxE",
+ "policy_file": "b050/policies/P1_maxE.json",
+ "episodes": 1000,
+ "seed": 0,
+ "action_seed": 1592590336,
+ "max_actions": 1000,
+ "gamma": 0.95,
+ "seconds": 0.137,
+ "policy_type": "deterministic"
+}

@@ -1,42 +1,56 @@
-"""Standardized reports of the theoretical experiments (no recomputation).
+"""Standardized reports of the theoretical experiments, P1 only (reward-based formulation).
 
-    python scripts/theory_reports.py
+    python scripts/theory_reports.py --part ranges      # Experiment 1 (computes the five missions' ranges)
+    python scripts/theory_reports.py --part scenarios   # Experiment 2 (reads the policy-set search)
+    python scripts/theory_reports.py                    # both
 
-Reads the existing results of the optimal policy-set scenario search
-(evaluations/policy_set_search/grid_onediag_g0.95/scenarios.csv; raw output of
-scripts/explore_policy_sets.py, left untouched) and writes, under
-evaluations/theory/grid_onediag_g0.95/:
+Reward-based P1: R = 1 on entering the accepting set (accepting DFA state, no
+physical failure), 0 otherwise; every terminal state has zero continuation
+value; V^pi(x) = E[sum_t gamma^t r_t] = E[gamma^(T-1) 1{success}].
 
-  tradeoff_ranges/   the five Monte Carlo missions: summary.csv (5 missions x 4
-                     planners = 20 rows) and RESULTS.md
-  scenario_search/   all 8,820 scenarios: scenarios.csv (standardized), summary.csv
-                     (global statistics), breakdown.csv (by family and battery),
-                     RESULTS.md and plots/
+Writes, under evaluations/reward_based/P1/:
+
+  exp1_tradeoff_ranges/   Experiment 1: the five Monte Carlo missions. The exact ranges
+                     over P1's optimal policy set are computed here
+                     (robot_env.policy_sets.analyze_p1_set): summary.csv (5 rows)
+                     and RESULTS.md
+  exp2_scenario_analysis/ Experiment 2: all 8,820 scenarios, read from the raw output of
+                     scripts/explore_policy_sets.py
+                     (evaluations/reward_based/P1/exp2_scenario_analysis/raw_search/):
+                     scenarios.csv (standardized), summary.csv (global statistics),
+                     breakdown.csv (by family and battery), RESULTS.md and plots/
 
 Bounds are reported as lower / upper with a status each: attained, not attained
 (infimum or supremum only approached) or unbounded (upper = inf). The five
-missions' ranges are cross-checked against the Monte Carlo theory files.
+missions' ranges are cross-checked against the scenario search (part
+scenarios) and, when present, against the Monte Carlo theory files.
 """
 
 from __future__ import annotations
 
+import os
+
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+
 import argparse
 import csv
-import json
 import math
 import statistics
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from finalize_montecarlo import BLUE, GRID, INK, INK2, ORANGE  # noqa: E402  (same plot style)
 
 AQUA = "#00b894"                       # categorical slot 3 of the reference palette
-SETS = ("P1", "P2", "P3", "P4")
+SETS = ("P1",)
 METRICS = ("success", "discounted", "energy", "actions", "recharges")
-METRIC_NAME = {"success": "Success probability", "discounted": "Discounted reachability",
+METRIC_NAME = {"success": "Success probability", "discounted": "Discounted value",
                "energy": "Expected energy", "actions": "Expected actions", "recharges": "Expected recharges"}
 FAMILIES = ("single", "ordered", "unordered", "delivery", "restricted")
 FAMILY_DOC = {"single": "F at_X", "ordered": "F(at_X & F at_Y)", "unordered": "F at_X & F at_Y",
@@ -44,72 +58,86 @@ FAMILY_DOC = {"single": "F at_X", "ordered": "F(at_X & F at_Y)", "unordered": "F
 BATTERIES = (25, 50, 75, 100)
 STATUSES = ("comparative", "initially_satisfied", "initially_violated", "infeasible", "error")
 TOL = 1e-9
+GAMMA = 0.95
+CONFIG = ROOT / "configs" / "grid_onediag.yaml"
 MC_MISSIONS = [("M1", "F at_CH2", "CH", 100), ("M2", "F at_A", "E", 100), ("M3", "F at_F", "B", 50),
                ("M4", "F at_CH2", "A", 100), ("M5", "F(at_A & F at_CH)", "CH2", 25)]
 
-# (id, short label for plots, description, condition/denominator, raw flag)
+# P1-specific descriptions of the five missions (routes are those of P1's optimal set)
+NOTES = {
+    "M1": {"purpose": "Smallest example: one risky shortcut. The diagonal CH–CH2 reaches the target in one move, so "
+                      "the discounted value equals the success probability of that move.",
+           "navigation": "The diagonal CH–CH2 costs 15 with probability 0.97 and 120 (more than the capacity, so the "
+                         "battery is depleted) with probability 0.03. P1's optimal set contains a single policy: take "
+                         "the diagonal (one move, success 0.97, discounted value 0.97 = 0.97 × γ⁰)."},
+    "M2": {"purpose": "Three routes of equal length: P1, which only rewards arrival time, is indifferent among them, "
+                      "while their energy ranges from 24 to 45.",
+           "navigation": "Routes from E to A with three moves: E > CH > B > A (8 + 8 + 8 = 24), E > C > B > A "
+                         "(15 + 22 + 8 = 45), E > CH > D > A (8 + 22 + 15 = 45). Success 1 after exactly three moves: "
+                         "discounted value γ² = 0.9025."},
+    "M3": {"purpose": "At battery 50 the volatile corridor D–F (5 w.p. 0.8, 40 w.p. 0.2) makes P1 plan around a "
+                      "recharge whose need depends on the first corridor's cost.",
+           "navigation": "Minimum energy (43.5): B > CH > G > F, recharging at CH first only when the first corridor "
+                         "costs 10 (then B > CH +R > D > F). Maximum energy (45): G > F on both branches."},
+    "M4": {"purpose": "P1 takes the risky diagonal (success 0.97) and is indifferent between a cheap and an expensive "
+                      "approach to it (33.07 vs 53.44).",
+           "navigation": "Minimum energy: A > B > CH > CH2. Maximum energy: A > D > CH > CH2 (21 more corridor energy, "
+                         "slightly offset because the 3% diagonal failure then drains a lower battery: "
+                         "53.44 − 33.07 = 21 − 0.03 × 21)."},
+    "M5": {"purpose": "Two targets (visit A, then come back to CH) with a necessary recharge at low battery. P1 takes "
+                      "the diagonal and recharges at CH after it, so its recharge count (0.97) depends on the "
+                      "diagonal's outcome; P1's routes to A differ by 41 energy units.",
+           "navigation": "Minimum energy: CH2 > CH (diagonal) +R > B > A > B > CH. Maximum energy: "
+                         "CH2 > CH +R > D > A > D > CH (via the expensive corridors)."},
+}
+
+# (id, short label for plots, description, raw flag in the search output)
 FINDINGS = [
-    ("p1_success_all_lower", "P1 sacrifices success (all P1 policies)",
-     "every P1 policy has a lower success probability than P2's maximum V2", "p1_success_all_lower"),
-    ("p1_success_some_lower", "P1 sacrifices success (some P1 policies)",
-     "some, but not all, P1 policies have a lower success probability than V2", "p1_success_some_lower"),
-    ("p1_tradeoff", "P1 trade-off: less success, fewer actions",
-     "every P1 policy loses success and needs fewer expected actions than any P2 policy", "p1_tradeoff"),
-    ("p1_energy_variable", "P1 energy varies within its set",
+    ("p1_success_variable", "Success varies within P1's set",
+     "P1's optimal set contains policies with different success probabilities", "p1_success_variable"),
+    ("p1_energy_variable", "Energy varies within P1's set",
      "P1's optimal set contains policies with different expected energy", "p1_energy_variable"),
-    ("p4_saving_material", "P4 saves energy over P1's worst",
-     "P1's max energy - P4's energy >= 1 unit and >= 2%", "p4_saving_material"),
-    ("p1_actions_variable", "P1 actions vary", "P1's expected actions are not fixed", "p1_actions_variable"),
-    ("p1_recharges_variable", "P1 recharges vary", "P1's expected recharges are not fixed", "p1_recharges_variable"),
-    ("p1p4_bounded", "P1 and P4 bounded in every metric",
-     "no metric is unbounded over P1's or P4's set", None),
-    ("p2_energy_unbounded", "P2 energy unbounded", "P2's expected energy has no finite upper bound",
-     "p2_energy_unbounded"),
-    ("p2_actions_unbounded", "P2 actions unbounded", "P2's expected actions are unbounded", "p2_actions_unbounded"),
-    ("p2_recharges_unbounded", "P2 recharges unbounded", "P2's expected recharges are unbounded",
-     "p2_recharges_unbounded"),
-    ("p2_energy_unbounded_by_energy_cycle", "P2 energy unbounded via energy cycles",
-     "P2's energy is unbounded through an energy-consuming end component", "p2_energy_unbounded_by_energy_cycle"),
-    ("p2_necessary_recharges", "P2 must recharge", "even P2's minimum expected recharges are positive",
-     "p2_necessary_recharges"),
-    ("p3_removes_energy_variability", "P3 fixes P2's variable energy",
-     "P2's energy varies and P3's (by definition) is fixed", "p3_removes_energy_variability"),
-    ("p3_keeps_unbounded", "P3 keeps unbounded actions or recharges",
-     "P3 fixes the energy but its actions or recharges remain unbounded", "p3_keeps_unbounded"),
-    ("p3_unbounded_only_free_self_loop", "P3 unbounded via the free recharge loop",
-     "P3's actions are unbounded and the only cause is the zero-energy recharge at a full charger",
-     "p3_unbounded_only_free_self_loop"),
-    ("p3_fully_determined", "P3 fully determined", "all five metrics are fixed over P3's set",
-     "p3_fully_determined"),
-    ("p3_p4_energy_differ", "P3 and P4 differ in energy",
-     "P3's and P4's (fixed) expected energies differ", None),
-    ("p2_disc_inf_zero", "P2 discounted infimum = 0", "P2's set approaches zero discounted reachability",
-     "p2_disc_inf_zero"),
-    ("p2_disc_inf_unattained", "P2 discounted infimum not attained",
-     "the infimum of P2's discounted reachability is approached, not attained", "p2_disc_inf_unattained"),
-    ("p3_disc_inf_unattained", "P3 discounted infimum not attained",
-     "the infimum of P3's discounted reachability is approached, not attained", "p3_disc_inf_unattained"),
-    ("all_differences", "All four sets differ",
-     "P1 loses success, P1's energy varies and P2's energy varies", "all_differences"),
+    ("p1_energy_spread_material", "Material energy spread",
+     "P1's max energy - min energy >= 1 unit and >= 2% of the max", "p1_energy_spread_material"),
+    ("p1_actions_variable", "Actions vary", "P1's expected actions are not fixed", "p1_actions_variable"),
+    ("p1_recharges_variable", "Recharges vary", "P1's expected recharges are not fixed", "p1_recharges_variable"),
+    ("p1_energy_actions_tradeoff", "Trade-off: min energy vs min actions",
+     "no P1 policy attains both the minimum energy and the minimum expected actions of P1's set",
+     "p1_energy_actions_tradeoff"),
+    ("p1_energy_success_tradeoff", "Trade-off: min energy vs max success",
+     "no P1 policy attains both the minimum energy and the maximum success of P1's set",
+     "p1_energy_success_tradeoff"),
+    ("p1_recharges", "Some P1 policy recharges", "P1's maximum expected recharges are positive", "p1_recharges"),
+    ("p1_necessary_recharges", "Every P1 policy recharges", "P1's minimum expected recharges are positive",
+     "p1_necessary_recharges"),
+    ("p1_success_below_one", "P1 accepts a failure risk",
+     "P1's maximum success over its set is below 1 (whether the risk is avoidable is not assessed here)",
+     "p1_success_below_one"),
+    ("p1_bounded", "P1 bounded in every metric", "no metric is unbounded over P1's set", "p1_bounded"),
 ]
-PREVALENCE = ["p1_success_all_lower", "p1_energy_variable", "p4_saving_material", "p2_energy_unbounded",
-              "p2_necessary_recharges", "p3_removes_energy_variability", "p3_keeps_unbounded",
-              "p3_fully_determined", "p3_p4_energy_differ", "all_differences"]
-BREAKDOWN = ["p1_success_all_lower", "p1_energy_variable", "p4_saving_material", "p2_energy_unbounded",
-             "p2_necessary_recharges", "p3_keeps_unbounded", "p3_fully_determined", "p3_p4_energy_differ",
-             "all_differences"]
-MAGNITUDES = [("p1_success_gap", "P1 success loss (V2 - P1 max success)", "p1_success_all_lower"),
-              ("p4_energy_saving", "P4 energy saving over P1's max (energy units)", "p1_energy_variable"),
-              ("p4_energy_saving_pct", "P4 energy saving over P1's max (%)", "p1_energy_variable"),
-              ("p3_p4_energy_gap", "Energy difference between P3 and P4 (absolute, energy units)", "p3_p4_energy_differ")]
+PREVALENCE = ["p1_energy_variable", "p1_energy_spread_material", "p1_success_variable", "p1_actions_variable",
+              "p1_recharges_variable", "p1_energy_actions_tradeoff", "p1_energy_success_tradeoff",
+              "p1_recharges", "p1_necessary_recharges", "p1_success_below_one"]
+BREAKDOWN = [f[0] for f in FINDINGS]
+HEADLINE = [("p1_energy_spread_material", "Material energy spread", BLUE),
+            ("p1_success_variable", "Success varies", ORANGE),
+            ("p1_energy_actions_tradeoff", "Min energy vs min actions", AQUA)]
+MAGNITUDES = [("p1_energy_spread", "Energy spread within P1's set (max - min, energy units)", "p1_energy_variable"),
+              ("p1_energy_spread_pct", "Energy spread within P1's set (% of max)", "p1_energy_variable"),
+              ("p1_success_spread", "Success spread within P1's set (max - min)", "p1_success_variable"),
+              ("p1_actions_spread", "Expected-actions spread within P1's set (max - min)", "p1_actions_variable"),
+              ("p1_energy_actions_gap", "Extra expected actions needed by the min-energy policies",
+               "p1_energy_actions_tradeoff"),
+              ("p1_energy_success_gap", "Success given up by the min-energy policies",
+               "p1_energy_success_tradeoff")]
 
 
 # ------------------------------------------------------------------ helpers
-def b(x: str) -> bool:
-    return x == "True"
+def b(x) -> bool:
+    return x is True or x == "True"
 
 
-def num(x: str) -> float | None:
+def num(x) -> float | None:
     return None if x in ("", None) else float(x)
 
 
@@ -131,6 +159,11 @@ def write_csv(path: Path, rows: list[dict]) -> None:
         w.writerows(rows)
 
 
+def read_csv(path: Path) -> list[dict]:
+    with open(path, newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
 def pct(k: int, n: int) -> float | None:
     return round(100.0 * k / n, 2) if n else None
 
@@ -142,36 +175,136 @@ def q(xs: list[float], p: float) -> float:
     return xs[lo] + (xs[hi] - xs[lo]) * (i - lo)
 
 
-def g(x: float | None, d: int = 4) -> str:
-    if x is None:
-        return ""
+def g(x, d: int = 4) -> str:
+    if x is None or x == "":
+        return "–"
     if isinstance(x, float) and math.isinf(x):
         return "∞"
     return f"{x:.{d}g}"
 
 
+def close(x: float, y: float, rtol: float = 1e-9) -> bool:
+    return x == y or abs(x - y) <= rtol * max(1.0, abs(x), abs(y))
+
+
+# ------------------------------------------------------------------ part 1: five missions (computed)
+def range_row(mid: str, formula: str, loc: str, battery: int, s) -> dict:
+    row = {"mission": mid, "formula": formula, "initial_state": f"({loc}, {battery})", "planner": "P1"}
+    for m in METRICS:
+        r = s.ranges[m]
+        row[f"{m}_range"] = r.text()
+        row[f"{m}_lower"] = r.lower
+        row[f"{m}_lower_status"] = "attained" if r.lower_attained else "not attained"
+        row[f"{m}_upper"] = r.upper
+        row[f"{m}_upper_status"] = ("unbounded" if r.unbounded else
+                                    "attained" if r.upper_attained else "not attained")
+        row[f"{m}_unbounded_by"] = ""
+    row["end_components"] = len(s.end_components)
+    row["certified"] = s.mask.separated
+    row["mask_min_excluded_gap"] = s.mask.min_excluded_gap if s.mask.min_excluded_gap is not None else ""
+    row["mask_max_included_deficit"] = s.mask.max_included_deficit
+    row["minE_actions_min"] = s.checks["minE_actions_min"]
+    row["minE_success_max"] = s.checks["minE_success_max"]
+    return row
+
+
+def tradeoff_ranges(out: Path, mc_root: Path) -> list[dict]:
+    from robot_env import RobotMDP, State, load_config
+    from robot_env.planning import plan
+    from robot_env.policy_sets import analyze_p1_set
+
+    mdp = RobotMDP(load_config(str(CONFIG)))
+    rows = []
+    md = ["# Theoretical trade-off ranges: five selected missions (P1, reward-based formulation)", "",
+          "Exact ranges of the five metrics over P1's full set of discounted-reachability-optimal stationary "
+          "(randomized) policies, infinite horizon (`robot_env/policy_sets.py`, `analyze_p1_set`). Environment "
+          f"`grid_onediag.yaml`, discount γ = {GAMMA}. These are the missions of the Monte Carlo experiments "
+          "(`evaluations/reward_based/P1/exp3_montecarlo/`).", "",
+          "**Formulation.** Reward R = 1 on entering the accepting set (accepting DFA state, no physical failure), "
+          "0 otherwise; every terminal state has zero continuation value. The discounted value of a policy is "
+          "V^π(x₀) = E[Σ_t γ^t r_t] = E[γ^(T−1) 1{success}]: a success after n actions is worth γ^(n−1).", "",
+          "**Notation.** A single value: the metric is the same for every optimal policy. `[a, b]`: both bounds "
+          "attained by some optimal policy. `(a, …`: infimum approached but not attained. `…, ∞)`: unbounded.", "",
+          "**Trade-off probes.** `minE_actions_min` is the smallest expected number of actions among P1's "
+          "minimum-energy policies, `minE_success_max` their largest success probability (exact LPs over the "
+          "minimum-energy face). If the first exceeds P1's minimum actions, or the second is below P1's maximum "
+          "success, no single P1 policy is best in both metrics.", ""]
+    for mid, formula, loc, battery in MC_MISSIONS:
+        p1 = plan(formula, mdp, GAMMA)
+        x0 = p1.lift(State(loc, battery))
+        if p1.is_terminal(x0) or not p1.is_feasible(x0):
+            raise RuntimeError(f"{mid}: initial state is not comparative")
+        s = analyze_p1_set(p1, State(loc, battery), GAMMA)["P1"]
+        if not s.mask.separated:
+            raise RuntimeError(f"{mid}: P1 mask not certified")
+        row = range_row(mid, formula, loc, battery, s)
+        rows.append(row)
+        md += [f"## {mid}: `{formula}` from ({loc}, {battery})", "", NOTES[mid]["purpose"], "",
+               "| Metric | P1 |", "|---|---|"]
+        md += [f"| {METRIC_NAME[m]} | {row[f'{m}_range']} |" for m in METRICS]
+        tr = []
+        if row["minE_actions_min"] > row["actions_lower"] + TOL * max(1.0, row["actions_lower"]):
+            tr.append(f"minimum energy needs {g(row['minE_actions_min'])} expected actions against P1's minimum "
+                      f"{g(row['actions_lower'])}")
+        if row["minE_success_max"] < row["success_upper"] - TOL:
+            tr.append(f"minimum energy reaches success {g(row['minE_success_max'])} at most, against P1's maximum "
+                      f"{g(row['success_upper'])}")
+        md += ["", "All metrics bounded; P1's set has no end component (as the theory requires).",
+               "Trade-off probes: " + ("; ".join(tr) + "." if tr else
+                                       "the minimum-energy policies also attain P1's minimum actions and maximum "
+                                       "success (no trade-off among these metrics)."), "",
+               f"*Behaviour.* {NOTES[mid]['navigation']}", ""]
+    # cross-check against the Monte Carlo theory files, if they exist already
+    checked = 0
+    if mc_root.exists():
+        mc_dirs = {p.name.split("_")[0]: p for p in mc_root.iterdir() if p.is_dir()}
+        for row, (mid, _, _, battery) in zip(rows, MC_MISSIONS):
+            f = mc_dirs.get(mid, Path("-")) / f"b{battery:03d}" / "theory" / "ranges.csv"
+            if f.exists():
+                mc = {x["set"]: x for x in read_csv(f)}["P1"]
+                for m in METRICS:
+                    for k in ("lower", "upper"):
+                        if not close(float(mc[f"{m}_{k}"]), float(row[f"{m}_{k}"])):
+                            raise RuntimeError(f"{mid} {m}_{k}: Monte Carlo theory {mc[f'{m}_{k}']} != {row[f'{m}_{k}']}")
+                checked += 1
+    md += ["## Trade-offs across the five missions", ""]
+    var = {m: [r["mission"] for r in rows if r[f"{m}_range"].startswith("[")] for m in METRICS}
+    md += ["- **Fixed over P1's set in every mission:** "
+           + ", ".join(METRIC_NAME[m].lower() for m in METRICS if not var[m]) + ".",
+           "- **Varying:** " + "; ".join(f"{METRIC_NAME[m].lower()} in {', '.join(var[m])}"
+                                         for m in METRICS if var[m]) + ".",
+           "- **Energy.** Discounted reachability only rewards arrival time (and success), so P1 is indifferent "
+           "between equally fast and equally safe routes of different cost: "
+           + ", ".join(f"{r['mission']}: {g(r['energy_lower'])} vs {g(r['energy_upper'])}"
+                       for r in rows if r["energy_range"].startswith("[")) + ".",
+           "", f"**Numerical certification.** All {len(rows)} P1 sets are certified (`certified = True`): every "
+           "excluded action is worse than the optimum by more than 1,000 times the tolerance. "
+           + (f"Ranges agree with the Monte Carlo theory files of {checked} missions." if checked else
+              "Monte Carlo theory files not produced yet (cross-checked when they are)."), ""]
+    out.mkdir(parents=True, exist_ok=True)
+    write_csv(out / "summary.csv", rows)
+    (out / "RESULTS.md").write_text("\n".join(md))
+    return rows
+
+
+# ------------------------------------------------------------------ part 2: global statistics
 def derived(r: dict) -> dict:
-    """Standardized flags and magnitudes of a comparative scenario."""
-    out = {f[0]: b(r[f[3]]) for f in FINDINGS if f[3]}
-    out["p1p4_bounded"] = not any(b(r[f"{s}_{m}_unbounded"]) for s in ("P1", "P4") for m in METRICS)
-    e3, e4 = float(r["P3_energy_lo"]), float(r["P4_energy_lo"])
-    out["p3_p4_energy_differ"] = abs(e3 - e4) > 1e-6 * max(1.0, abs(e3), abs(e4))
-    out["p1_success_gap"] = float(r["p1_success_gap_guaranteed"])
-    out["p1_success_gap_worst"] = float(r["p1_success_gap_worst"])
-    out["p4_energy_saving"] = float(r["p4_saving"])
-    out["p4_energy_saving_pct"] = 100.0 * float(r["p4_saving_rel"])
-    out["p3_p4_energy_gap"] = abs(e3 - e4)
-    out["p3_energy_minus_p4"] = e3 - e4
+    out = {f[0]: b(r[f[3]]) for f in FINDINGS}
+    out["p1_energy_spread"] = float(r["p1_energy_spread"])
+    out["p1_energy_spread_pct"] = 100.0 * float(r["p1_energy_spread_rel"])
+    out["p1_success_spread"] = float(r["p1_success_spread"])
+    out["p1_actions_spread"] = float(r["p1_actions_spread"])
+    out["p1_energy_actions_gap"] = float(r["p1_energy_actions_gap"])
+    out["p1_energy_success_gap"] = float(r["p1_energy_success_gap"])
     return out
 
 
-# ------------------------------------------------------------------ standardized scenario rows
 def standard_row(r: dict) -> dict:
     out = {"family": r["family"], "formula": r["formula"], "location": r["location"],
            "battery": int(r["battery"]), "status": r["status"], "product_states": r["product_states"]}
     comp = r["status"] == "comparative"
     out["certified"] = b(r["all_certain"]) if comp else ""
-    out["V2"] = num(r["V2"]) if comp else ""
+    out["V_star"] = num(r["V_star"]) if comp else ""
     for s in SETS:
         for m in METRICS:
             out[f"{s}_{m}_range"] = r[f"{s}_{m}"] if comp else ""
@@ -184,97 +317,25 @@ def standard_row(r: dict) -> dict:
         out[f"{s}_mask_min_excluded_gap"] = r[f"{s}_mask_min_excluded_gap"] if comp else ""
         out[f"{s}_mask_max_included_deficit"] = r[f"{s}_mask_max_included_deficit"] if comp else ""
         out[f"{s}_end_components"] = r[f"{s}_end_components"] if comp else ""
-        for k in ("free_self_loop", "energy_cycle", "zero_energy"):
-            out[f"{s}_ec_{k}"] = r[f"{s}_ec_{k}"] if comp else ""
+        out[f"{s}_minE_actions_min"] = num(r[f"{s}_minE_actions_min"]) if comp else ""
+        out[f"{s}_minE_success_max"] = num(r[f"{s}_minE_success_max"]) if comp else ""
     d = derived(r) if comp else {}
     for f in FINDINGS:
         out[f[0]] = d.get(f[0], "")
-    for k in ("p1_success_gap", "p1_success_gap_worst", "p4_energy_saving", "p4_energy_saving_pct",
-              "p3_energy_minus_p4"):
+    for k, _, _ in MAGNITUDES:
         out[k] = d.get(k, "")
     return out
 
 
-# ------------------------------------------------------------------ part 1: five missions
-def tradeoff_ranges(raw: list[dict], out: Path, mc_root: Path) -> list[dict]:
-    notes = json.loads((mc_root / "notes.json").read_text()) if (mc_root / "notes.json").exists() else {}
-    index = {(r["formula"], r["location"], int(r["battery"])): r for r in raw}
-    rows, md = [], ["# Theoretical trade-off ranges: five selected missions", "",
-                    "Exact ranges of the five metrics over each planner's full set of optimal stationary "
-                    "(randomized) policies, infinite horizon (`robot_env/policy_sets.py`). Environment "
-                    "`grid_onediag.yaml`, discount γ = 0.95. These are the missions of the Monte Carlo experiments "
-                    "(`evaluations/montecarlo/grid_onediag_g0.95/`).", "",
-                    "**Notation.** A single value: the metric is the same for every optimal policy. `[a, b]`: both "
-                    "bounds attained by some optimal policy. `(a, …`: the infimum a is approached but not attained "
-                    "(e.g. by policies that stall in a loop with growing probability). `…, ∞)`: unbounded, no finite "
-                    "upper bound; `unbounded_by` in `summary.csv` gives the cause: `energy_cycle` (a repeatable loop "
-                    "through a charger that consumes energy) or `free_self_loop` (recharging again at a full charger, "
-                    "which costs no energy).", "",
-                    "**Planners.** P1: maximum discounted reachability. P2: maximum success probability. P3: minimum "
-                    "expected energy among P2's policies. P4: minimum expected energy among P1's policies.", ""]
-    mc_dirs = {p.name.split("_")[0]: p for p in mc_root.iterdir() if p.is_dir()}
-    for mid, formula, loc, battery in MC_MISSIONS:
-        r = index[(formula, loc, battery)]
-        if r["status"] != "comparative" or not b(r["all_certain"]):
-            raise RuntimeError(f"{mid}: scenario not comparative/certified")
-        # cross-check against the Monte Carlo theory files
-        mc = {x["set"]: x for x in csv.DictReader(open(mc_dirs[mid] / f"b{battery:03d}" / "theory" / "ranges.csv"))}
-        for s in SETS:
-            for m in METRICS:
-                for a, bb in ((f"{m}_lower", f"{s}_{m}_lo"), (f"{m}_upper", f"{s}_{m}_hi")):
-                    x, y = float(mc[s][a]), float(r[bb])
-                    if not (x == y or abs(x - y) <= 1e-9 * max(1.0, abs(x))):
-                        raise RuntimeError(f"{mid} {s} {a}: Monte Carlo theory {x} != scenario search {y}")
-        for s in SETS:
-            row = {"mission": mid, "formula": formula, "initial_state": f"({loc}, {battery})", "planner": s}
-            for m in METRICS:
-                row[f"{m}_range"] = r[f"{s}_{m}"]
-                row[f"{m}_lower"] = float(r[f"{s}_{m}_lo"])
-                row[f"{m}_lower_status"] = status_lower(r, s, m)
-                row[f"{m}_upper"] = float(r[f"{s}_{m}_hi"])
-                row[f"{m}_upper_status"] = status_upper(r, s, m)
-                row[f"{m}_unbounded_by"] = r[f"{s}_{m}_mechanism"]
-            row["end_components"] = int(r[f"{s}_end_components"])
-            row["certified"] = b(r[f"{s}_mask_separated"])
-            row["mask_min_excluded_gap"] = float(r[f"{s}_mask_min_excluded_gap"]) if r[f"{s}_mask_min_excluded_gap"] else ""
-            row["mask_max_included_deficit"] = float(r[f"{s}_mask_max_included_deficit"])
-            rows.append(row)
-        md += [f"## {mid}: `{formula}` from ({loc}, {battery})", ""]
-        if notes.get(mid, {}).get("purpose"):
-            md += [notes[mid]["purpose"], ""]
-        md += ["| Metric | P1 | P2 | P3 | P4 |", "|---|---|---|---|---|"]
-        for m in METRICS:
-            md.append(f"| {METRIC_NAME[m]} | " + " | ".join(r[f"{s}_{m}"] for s in SETS) + " |")
-        causes = sorted({f"{s} {m}: {r[f'{s}_{m}_mechanism'].replace('+', ' + ')}" for s in SETS for m in METRICS
-                         if r[f"{s}_{m}_mechanism"]})
-        md += ["", "Unbounded because of: " + ("; ".join(causes) if causes else "nothing (all bounded)") + ".", ""]
-        if notes.get(mid, {}).get("navigation"):
-            md += [f"*Behaviour.* {notes[mid]['navigation']}", ""]
-    md += ["## Trade-offs across the five missions", "",
-           "- **P1 vs P2 (success).** Where the risky CH–CH2 diagonal is the fastest route (M1, M4, M5), every P1 "
-           "policy accepts a 3% failure risk (success 0.97) to arrive sooner; P2 always reaches success 1 by detouring.",
-           "- **P1 vs P4 (energy).** Discounted reachability only rewards arrival time, so P1 is indifferent between "
-           "equally fast routes of very different cost (M2: 24 vs 45, M4: 33.07 vs 53.44, M5: 46.34 vs 87.08). P4 keeps "
-           "the cheapest and, in all five missions, also fixes the number of actions and recharges.",
-           "- **P2 vs P3 (energy).** Success probability does not care how long the robot takes, so P2's set contains "
-           "policies with unbounded energy (energy-consuming cycles through a charger). P3 fixes the energy at P2's "
-           "minimum.",
-           "- **P3 (actions and recharges).** Recharging at a full charger costs no energy, so P3 can still repeat it "
-           "indefinitely: expected actions and recharges stay unbounded, and the discounted reachability infimum is 0 "
-           "and not attained.",
-           "- **P3 vs P4.** Both minimise energy, over different sets; they coincide only when the fastest route is "
-           "also the safest (M2). In M3 they differ even though both have success 1: P3 spends 42 energy units and 4 "
-           "actions, P4 43.5 and 3.5.",
-           "", "**Numerical certification.** All 20 planner sets are certified (`certified = True`): see "
-           "`../scenario_search/RESULTS.md` for the definition.", ""]
-    out.mkdir(parents=True, exist_ok=True)
-    write_csv(out / "summary.csv", rows)
-    (out / "RESULTS.md").write_text("\n".join(md))
-    return rows
+STATUS_DOC = {"comparative": "the mission is neither satisfied nor violated at the start and success is reachable",
+              "initially_satisfied": "the initial state already satisfies the mission (trivially satisfied; "
+                                     "reported separately)",
+              "initially_violated": "the initial state already violates it (DFA trap, e.g. !at_X U ... from X)",
+              "infeasible": "success is unreachable from the initial state",
+              "error": "a consistency check failed"}
 
 
-# ------------------------------------------------------------------ part 2: global statistics
-def global_stats(raw: list[dict]) -> tuple[list[dict], dict[str, dict]]:
+def global_stats(raw: list[dict]) -> tuple[list[dict], dict]:
     comp = [r for r in raw if r["status"] == "comparative"]
     d = {id(r): derived(r) for r in comp}
     rows = []
@@ -284,7 +345,7 @@ def global_stats(raw: list[dict]) -> tuple[list[dict], dict[str, dict]]:
         rows.append({"id": f"status_{s}", "finding": f"Status: {s}", "description": STATUS_DOC[s],
                      "count": k, "denominator": n_all, "percent": pct(k, n_all)})
     k = sum(b(r["all_certain"]) for r in comp)
-    rows.append({"id": "certified", "finding": "Certified (all four masks separated)",
+    rows.append({"id": "certified", "finding": "Certified (P1 mask separated)",
                  "description": "no near-optimal action could have been misclassified (see certification)",
                  "count": k, "denominator": n_comp, "percent": pct(k, n_comp)})
     for fid, label, desc, _ in FINDINGS:
@@ -295,29 +356,16 @@ def global_stats(raw: list[dict]) -> tuple[list[dict], dict[str, dict]]:
     for mid, label, cond in MAGNITUDES:
         xs = [d[id(r)][mid] for r in comp if d[id(r)][cond]]
         mags[mid] = xs
-        rows.append({"id": mid, "finding": label, "description": f"over scenarios with {cond}",
-                     "count": len(xs), "denominator": n_comp, "percent": pct(len(xs), n_comp),
-                     "min": min(xs), "median": statistics.median(xs), "p90": q(xs, 0.9), "max": max(xs),
-                     "mean": statistics.fmean(xs)})
-    k = sum(d[id(r)]["p3_energy_minus_p4"] < -1e-6 for r in comp)
-    rows.append({"id": "p3_energy_below_p4", "finding": "P3 uses less energy than P4",
-                 "description": "P3's energy < P4's energy (P3 gives up arrival time, P4 gives up success or energy)",
-                 "count": k, "denominator": n_comp, "percent": pct(k, n_comp)})
-    k = sum(d[id(r)]["p3_energy_minus_p4"] > 1e-6 for r in comp)
-    rows.append({"id": "p3_energy_above_p4", "finding": "P3 uses more energy than P4",
-                 "description": "P3's energy > P4's energy (P3 pays for full success with energy)",
-                 "count": k, "denominator": n_comp, "percent": pct(k, n_comp)})
+        row = {"id": mid, "finding": label, "description": f"over scenarios with {cond}",
+               "count": len(xs), "denominator": n_comp, "percent": pct(len(xs), n_comp)}
+        if xs:
+            row.update({"min": min(xs), "median": statistics.median(xs), "p90": q(xs, 0.9), "max": max(xs),
+                        "mean": statistics.fmean(xs)})
+        rows.append(row)
     for row in rows:
         for c in ("min", "median", "p90", "max", "mean"):
             row.setdefault(c, "")
     return rows, {"comp": comp, "d": d, "mags": mags}
-
-
-STATUS_DOC = {"comparative": "the mission is neither satisfied nor violated at the start and success is reachable",
-              "initially_satisfied": "the initial state already satisfies the mission (nothing to plan)",
-              "initially_violated": "the initial state already violates it (DFA trap, e.g. !at_X U ... from X)",
-              "infeasible": "success is unreachable from the initial state",
-              "error": "a consistency check failed (none)"}
 
 
 def breakdown(raw: list[dict]) -> list[dict]:
@@ -333,12 +381,30 @@ def breakdown(raw: list[dict]) -> list[dict]:
                "certified": sum(b(r["all_certain"]) for r in comp)}
         for f in BREAKDOWN:
             row[f"{f}_pct"] = pct(sum(x[f] for x in d), len(comp))
-        sav = [x["p4_energy_saving_pct"] for x in d if x["p1_energy_variable"]]
-        gap = [x["p1_success_gap"] for x in d if x["p1_success_all_lower"]]
-        row["p4_energy_saving_pct_median"] = statistics.median(sav) if sav else ""
-        row["p1_success_gap_median"] = statistics.median(gap) if gap else ""
+        sp = [x["p1_energy_spread_pct"] for x in d if x["p1_energy_variable"]]
+        row["p1_energy_spread_pct_median"] = statistics.median(sp) if sp else ""
         out.append(row)
     return out
+
+
+def cross_check_missions(raw: list[dict], tr_path: Path) -> int:
+    """The five Experiment-1 missions must have identical ranges in the scenario search."""
+    if not tr_path.exists():
+        return 0
+    index = {(r["formula"], r["location"], int(r["battery"])): r for r in raw}
+    n = 0
+    for t in read_csv(tr_path):
+        loc, bat = t["initial_state"].strip("()").split(", ")
+        r = index[(t["formula"], loc, int(bat))]
+        if r["status"] != "comparative":
+            raise RuntimeError(f"{t['mission']}: not comparative in the scenario search")
+        for m in METRICS:
+            for k, raw_k in (("lower", "lo"), ("upper", "hi")):
+                if not close(float(t[f"{m}_{k}"]), float(r[f"P1_{m}_{raw_k}"])):
+                    raise RuntimeError(f"{t['mission']} {m}_{k}: Experiment 1 {t[f'{m}_{k}']} != search "
+                                       f"{r[f'P1_{m}_{raw_k}']}")
+        n += 1
+    return n
 
 
 # ------------------------------------------------------------------ plots
@@ -358,8 +424,8 @@ def _clean(ax):
 
 
 def _save(fig, folder: Path, name: str, n: int):
-    fig.text(0.01, -0.01, f"Exact theoretical analysis of {n:,} comparable scenarios (grid_onediag, γ = 0.95).",
-             fontsize=6.5, color=INK2)
+    fig.text(0.01, -0.01, f"Exact theoretical analysis of {n:,} comparable scenarios (grid_onediag, γ = {GAMMA}; "
+             "P1, reward-based formulation).", fontsize=6.5, color=INK2)
     for ext in ("png", "pdf"):
         fig.savefig(folder / f"{name}.{ext}", dpi=200 if ext == "png" else None, bbox_inches="tight")
 
@@ -371,7 +437,7 @@ def plots(summary: list[dict], br: list[dict], ctx: dict, folder: Path) -> None:
     by_id = {r["id"]: r for r in summary}
     label = {f[0]: f[1] for f in FINDINGS}
 
-    # 1. prevalence of the main findings
+    # 1. prevalence
     fig, ax = plt.subplots(figsize=(7.2, 4.4))
     ids = PREVALENCE[::-1]
     vals = [by_id[i]["percent"] for i in ids]
@@ -384,16 +450,13 @@ def plots(summary: list[dict], br: list[dict], ctx: dict, folder: Path) -> None:
     ax.set_xlim(0, 108)
     ax.set_xlabel("Share of comparable scenarios (%)")
     ax.xaxis.grid(True, color=GRID, linewidth=0.8, zorder=0)
-    ax.set_title("How often each trade-off occurs", fontsize=10, color=INK, loc="left")
+    ax.set_title("How often each property of P1's optimal set occurs", fontsize=10, color=INK, loc="left")
     _clean(ax)
     fig.tight_layout()
     _save(fig, folder, "prevalence", n)
     plt.close(fig)
 
     # 2-3. by battery and by family
-    series = [("p1_success_all_lower", "P1 sacrifices success", BLUE),
-              ("p4_saving_material", "P4 saves energy over P1's worst", ORANGE),
-              ("p3_fully_determined", "P3 fully determined", AQUA)]
     for name, groups, key, xl in (("by_battery", BATTERIES, "battery", "Initial battery level"),
                                   ("by_family", FAMILIES, "family", "Mission family")):
         rows = {(r[key] if key == "family" else r["battery"]): r for r in br
@@ -401,9 +464,11 @@ def plots(summary: list[dict], br: list[dict], ctx: dict, folder: Path) -> None:
                 or (key == "family" and r["battery"] == "all" and r["family"] != "all")}
         fig, ax = plt.subplots(figsize=(7.2, 4.0))
         w, gap = 0.26, 0.02
-        for j, (fid, lab, col) in enumerate(series):
+        top = 0.0
+        for j, (fid, lab, col) in enumerate(HEADLINE):
             xs = [i + (j - 1) * (w + gap) for i in range(len(groups))]
-            ys = [rows[gk][f"{fid}_pct"] for gk in groups]
+            ys = [rows[gk][f"{fid}_pct"] or 0.0 for gk in groups]
+            top = max(top, *ys)
             ax.bar(xs, ys, w, color=col, label=lab, zorder=2)
             for x, y in zip(xs, ys):
                 ax.text(x, y + 0.8, f"{y:.0f}", ha="center", va="bottom", fontsize=6.5, color=INK)
@@ -412,9 +477,9 @@ def plots(summary: list[dict], br: list[dict], ctx: dict, folder: Path) -> None:
         ax.tick_params(axis="x", length=0)
         ax.set_xlabel(xl)
         ax.set_ylabel("Share of comparable scenarios (%)")
-        ax.set_ylim(0, 60)
+        ax.set_ylim(0, min(105, max(10, 1.15 * top + 5)))
         ax.yaxis.grid(True, color=GRID, linewidth=0.8, zorder=0)
-        ax.set_title(f"Trade-offs by {xl.lower()}", fontsize=10, color=INK, loc="left")
+        ax.set_title(f"Trade-offs within P1's optimal set by {xl.lower()}", fontsize=10, color=INK, loc="left")
         ax.legend(fontsize=7.5, frameon=False, loc="upper center", ncol=3, bbox_to_anchor=(0.5, -0.2))
         _clean(ax)
         fig.tight_layout()
@@ -423,18 +488,22 @@ def plots(summary: list[dict], br: list[dict], ctx: dict, folder: Path) -> None:
 
     # 4. magnitudes
     fig, axes = plt.subplots(1, 2, figsize=(7.2, 3.4))
-    gaps = ctx["mags"]["p1_success_gap"]
-    sav = ctx["mags"]["p4_energy_saving_pct"]
-    axes[0].hist(gaps, bins=[i / 100 for i in range(0, 22)], color=BLUE,
-                 edgecolor="white", linewidth=1.0, zorder=2)
-    axes[0].set_xlabel("Success probability lost by P1 (V2 − P1 max)")
+    sp = ctx["mags"]["p1_energy_spread_pct"]
+    ss = ctx["mags"]["p1_success_spread"]
+    if sp:
+        axes[0].hist(sp, bins=range(0, 105, 5), color=BLUE, edgecolor="white", linewidth=1.0, zorder=2)
+        axes[0].set_title(f"Energy spread ({len(sp):,} scenarios)\nmedian {statistics.median(sp):.1f}%",
+                          fontsize=9, color=INK, loc="left")
+    axes[0].set_xlabel("P1 max − min energy (% of max)")
     axes[0].set_ylabel("Scenarios")
-    axes[0].set_title(f"P1's success loss ({len(gaps):,} scenarios)\nmedian {statistics.median(gaps):.3f}",
-                      fontsize=9, color=INK, loc="left")
-    axes[1].hist(sav, bins=range(0, 65, 5), color=ORANGE, edgecolor="white", linewidth=1.0, zorder=2)
-    axes[1].set_xlabel("Energy saved by P4 vs P1's worst policy (%)")
-    axes[1].set_title(f"P4's energy saving ({len(sav):,} scenarios)\nmedian {statistics.median(sav):.1f}%",
-                      fontsize=9, color=INK, loc="left")
+    if ss:
+        axes[1].hist(ss, bins=20, color=ORANGE, edgecolor="white", linewidth=1.0, zorder=2)
+        axes[1].set_title(f"Success spread ({len(ss):,} scenarios)\nmedian {statistics.median(ss):.3g}",
+                          fontsize=9, color=INK, loc="left")
+    else:
+        axes[1].text(0.5, 0.5, "success fixed over P1's set\nin every scenario", ha="center", va="center",
+                     fontsize=8.5, color=INK2, transform=axes[1].transAxes)
+    axes[1].set_xlabel("P1 max − min success probability")
     for ax in axes:
         ax.yaxis.grid(True, color=GRID, linewidth=0.8, zorder=0)
         _clean(ax)
@@ -444,122 +513,127 @@ def plots(summary: list[dict], br: list[dict], ctx: dict, folder: Path) -> None:
 
 
 # ------------------------------------------------------------------ RESULTS.md (part 2)
-def results_md(summary: list[dict], br: list[dict], ctx: dict, raw: list[dict], out: Path) -> None:
+def results_md(summary: list[dict], br: list[dict], ctx: dict, raw: list[dict], out: Path, checked: int) -> None:
     by_id = {r["id"]: r for r in summary}
     n_formulas = {f: len({r["formula"] for r in raw if r["family"] == f}) for f in FAMILIES}
     n_comp = len(ctx["comp"])
+    errors = [r for r in raw if r["status"] == "error"]
 
     def line(i):
         r = by_id[i]
         return f"| {r['finding']} | {r['count']:,} / {r['denominator']:,} | {r['percent']:.1f}% |"
 
-    md = ["# Global theoretical scenario analysis", "",
-          f"All {len(raw):,} scenarios of the optimal policy-set search: environment `grid_onediag.yaml`, γ = 0.95, "
+    def p(i):
+        return f"{by_id[i]['percent']:.1f}%"
+
+    md = ["# Global theoretical scenario analysis (P1, reward-based formulation)", "",
+          f"All {len(raw):,} scenarios of the optimal policy-set search: environment `grid_onediag.yaml`, γ = {GAMMA}, "
           f"{sum(n_formulas.values())} LTL formulas × 9 initial locations × 4 initial battery levels (25, 50, 75, 100). "
-          "For each scenario, the exact range of each metric over each planner's set of optimal stationary (randomized) "
-          "policies (infinite horizon; no simulation). Raw source: `evaluations/policy_set_search/grid_onediag_g0.95/`.",
+          "For each scenario, the exact range of each metric over P1's set of discounted-reachability-optimal "
+          "stationary (randomized) policies (infinite horizon; no simulation). Raw source: "
+          "`evaluations/reward_based/P1/exp2_scenario_analysis/raw_search/`.", "",
+          "**Formulation.** Reward R = 1 on entering the accepting set (accepting DFA state, no physical failure), "
+          "0 otherwise; zero terminal continuation values; V^π = E[Σ_t γ^t r_t] = E[γ^(T−1) 1{success}].",
           "", "| Family | Template | Formulas |", "|---|---|---|"]
     md += [f"| {f} | `{FAMILY_DOC[f]}` | {n_formulas[f]} |" for f in FAMILIES]
     md += ["", "## Scenario status", "", "| Status | Scenarios | Share |", "|---|---|---|"]
-    md += [line(f"status_{s}") + "" for s in STATUSES]
-    md += ["", f"All findings below are over the {n_comp:,} comparable scenarios.", "",
+    md += [line(f"status_{s}") for s in STATUSES]
+    md += ["", "Initially satisfied, initially violated and infeasible scenarios are reported separately and "
+           f"excluded from the analysis. All findings below are over the {n_comp:,} comparable scenarios.", "",
            "## Main findings", "", "| Finding | Scenarios | Share |", "|---|---|---|"]
-    md += [line(f[0]) for f in FINDINGS] + [line("p3_energy_below_p4"), line("p3_energy_above_p4")]
+    md += [line(f[0]) for f in FINDINGS]
     md += ["", "### Magnitudes", "", "| Quantity | Scenarios | Median | 90th pct | Max |", "|---|---|---|---|---|"]
     for mid, label, _ in MAGNITUDES:
         r = by_id[mid]
         md.append(f"| {label} | {r['count']:,} | {g(r['median'])} | {g(r['p90'])} | {g(r['max'])} |")
     md += ["", "## By family and initial battery", "",
            "Share of comparable scenarios (%). Full table: `breakdown.csv`.", "",
-           "| Group | Comparable | P1 loses success | P1 energy varies | P4 saves energy | P2 must recharge | "
-           "P3 unbounded actions | P3 fully determined | All differ |", "|---|---|---|---|---|---|---|---|---|"]
+           "| Group | Comparable | Energy varies | Material energy spread | Success varies | Actions vary | "
+           "Min E vs min actions | Min E vs max success | Every policy recharges | Median energy spread (%) |",
+           "|---|---|---|---|---|---|---|---|---|---|"]
     for r in br:
         if (r["family"] == "all") != (r["battery"] == "all") or (r["family"] == r["battery"] == "all"):
             grp = "all" if r["family"] == "all" and r["battery"] == "all" else (
                 r["family"] if r["battery"] == "all" else f"battery {r['battery']}")
-            md.append(f"| {grp} | {r['comparative']:,} | {r['p1_success_all_lower_pct']} | "
-                      f"{r['p1_energy_variable_pct']} | {r['p4_saving_material_pct']} | "
-                      f"{r['p2_necessary_recharges_pct']} | {r['p3_keeps_unbounded_pct']} | "
-                      f"{r['p3_fully_determined_pct']} | {r['all_differences_pct']} |")
+            md.append(f"| {grp} | {r['comparative']:,} | {r['p1_energy_variable_pct']} | "
+                      f"{r['p1_energy_spread_material_pct']} | {r['p1_success_variable_pct']} | "
+                      f"{r['p1_actions_variable_pct']} | {r['p1_energy_actions_tradeoff_pct']} | "
+                      f"{r['p1_energy_success_tradeoff_pct']} | {r['p1_necessary_recharges_pct']} | "
+                      f"{g(r['p1_energy_spread_pct_median'], 3)} |")
+    es = by_id["p1_energy_spread_pct"]
     md += ["", "## Interpretation", "",
-           f"1. **Maximising discounted reachability (P1) costs success in about one scenario in five "
-           f"({by_id['p1_success_all_lower']['percent']:.1f}%).** When it does, every P1 policy is less safe than P2 "
-           f"(median loss {g(by_id['p1_success_gap']['median'], 2)}, up to {g(by_id['p1_success_gap']['max'], 2)}) "
-           "and faster: the discount rewards a risky shortcut. Delivery missions and low battery levels are most "
-           "affected.",
-           f"2. **P1 does not determine energy.** In {by_id['p1_energy_variable']['percent']:.1f}% of scenarios equally "
-           "optimal P1 policies consume different energy; minimising energy within P1 (P4) saves a median "
-           f"{g(by_id['p4_energy_saving_pct']['median'], 3)}% (90th percentile "
-           f"{g(by_id['p4_energy_saving_pct']['p90'], 3)}%, up to {g(by_id['p4_energy_saving_pct']['max'], 3)}%) of "
-           "the worst P1 policy's energy, without losing discounted reachability. P1 and P4 are bounded in every "
-           "metric in every scenario.",
-           f"3. **Maximising success (P2) leaves energy unbounded almost always "
-           f"({by_id['p2_energy_unbounded']['percent']:.1f}%).** Success probability ignores time, so P2's set includes "
-           "policies that repeat energy-consuming cycles through a charger; every such case is caused by an energy "
-           "cycle.",
-           f"4. **P3 fixes energy but usually not time.** It removes P2's energy variability "
-           f"({by_id['p3_removes_energy_variability']['percent']:.1f}%), yet its actions and recharges stay unbounded in "
-           f"{by_id['p3_keeps_unbounded']['percent']:.1f}% of scenarios, always and only because recharging at a full "
-           f"charger is free. P3 is fully determined in {by_id['p3_fully_determined']['percent']:.1f}%, more often at "
-           "high battery (no charger needed on the cheapest route).",
-           f"5. **P3 and P4 differ in energy in {by_id['p3_p4_energy_differ']['percent']:.1f}% of scenarios**: P3 "
-           f"uses less energy in {by_id['p3_energy_below_p4']['percent']:.1f}% (it can take a slower route) and more "
-           f"in {by_id['p3_energy_above_p4']['percent']:.1f}% (it pays to avoid P4's risk).",
-           f"6. **All four objectives differ in {by_id['all_differences']['percent']:.1f}% of scenarios**, mostly in "
-           "most often in delivery missions (21%) and at battery 25 (16%).", "",
-           "## Plots", "",
-           "- `plots/prevalence`: share of scenarios showing each main finding.",
+           f"1. **P1 does not determine energy.** In {p('p1_energy_variable')} of comparable scenarios, equally optimal "
+           f"P1 policies consume different expected energy ({p('p1_energy_spread_material')} with a material spread, "
+           f"≥ 1 unit and ≥ 2%). Where energy varies, the spread is a median {g(es['median'], 3)}% of the "
+           f"most expensive optimal policy's energy (90th percentile {g(es['p90'], 3)}%, up to "
+           f"{g(es['max'], 3)}%).",
+           f"2. **Other metrics.** Success varies within P1's set in {p('p1_success_variable')} of scenarios, expected "
+           f"actions in {p('p1_actions_variable')}, expected recharges in {p('p1_recharges_variable')}. The discounted "
+           "value is fixed by definition.",
+           f"3. **Lexicographic trade-offs.** In {p('p1_energy_actions_tradeoff')} of scenarios no P1 policy attains "
+           f"both P1's minimum energy and its minimum expected actions; in {p('p1_energy_success_tradeoff')} none "
+           "attains both the minimum energy and the maximum success.",
+           f"4. **Boundedness.** P1 is bounded in every metric in {p('p1_bounded')} of scenarios: its optimal set has "
+           "no end component, as the theory requires (a closed nonterminal class earns no reward, so it would have "
+           "value 0).",
+           f"5. **Recharges and risk.** Some P1 policy recharges in {p('p1_recharges')} of scenarios, every one does in "
+           f"{p('p1_necessary_recharges')}; P1's maximum success is below 1 in {p('p1_success_below_one')} "
+           "(this does not say whether the risk could be avoided: maximum success probability is not computed here).",
+           "", "## Plots", "",
+           "- `plots/prevalence`: share of scenarios showing each property of P1's optimal set.",
            "- `plots/by_battery`, `plots/by_family`: the three headline trade-offs by initial battery and mission family.",
-           "- `plots/magnitudes`: distributions of P1's success loss and P4's energy saving.",
+           "- `plots/magnitudes`: distributions of the energy spread and of the success spread within P1's set.",
            "PNG and PDF versions of each.", "",
            "## Definitions and numerical certification", "",
-           "**Bounds** (`scenarios.csv`, per planner and metric): `lower`, `upper` and their status. `attained`: some "
-           "optimal policy achieves it. `not attained`: approached arbitrarily closely but never reached (for the "
-           "discounted reachability infimum, by policies that delay success with growing probability). `unbounded` "
-           "(upper = inf): no finite bound; `unbounded_by` names the cause: `energy_cycle` (an end component with "
-           "positive energy: a repeatable cycle through a charger) or `free_self_loop` (recharging at a full charger, "
-           "zero energy). Unboundedness is confirmed in two ways: an unbounded linear program, and explicit policies "
-           "whose metric grows like 1/ε.", "",
-           "**Certification flags.** `<P>_certified` (raw name `mask_separated`): the set of optimal actions is "
-           "separated, i.e. every excluded action is worse than the optimum by more than 1,000 times the numerical "
-           "tolerance, so no near-optimal action could have been misclassified. `<P>_mask_min_excluded_gap` is the "
-           "smallest such gap and `<P>_mask_max_included_deficit` the largest deficit of an included action. "
-           f"`certified` (raw `all_certain`): all four planners certified. {by_id['certified']['count']:,} of "
-           f"{n_comp:,} comparable scenarios are certified. The {n_comp - by_id['certified']['count']} others are P3 "
-           "sets in delivery missions whose excluded actions are worse by 5e-5 to 8e-5 energy units against a "
-           "tolerance near 1e-7: almost certainly genuine small differences, kept flagged rather than reinterpreted.",
-           "", "**Consistency.** Every comparable scenario passed nine identities implied by the definitions (e.g. "
-           "P3's energy = P2's minimum energy, P4's energy = P1's minimum energy, P1's success ≤ V2); there were no "
-           "errors.", "",
-           "**Flag definitions** (column names in `scenarios.csv`, rows of `summary.csv`):", ""]
+           "**Bounds** (`scenarios.csv`, per metric): `lower`, `upper` and their status. `attained`: some optimal "
+           "policy achieves it. `not attained`: approached arbitrarily closely but never reached. `unbounded` "
+           "(upper = inf): no finite bound.", "",
+           "**Certification.** `P1_certified` (raw `mask_separated`): the set of optimal actions is separated, i.e. "
+           "every excluded action is worse than the optimum by more than 1,000 times the numerical tolerance, so no "
+           "near-optimal action could have been misclassified. `P1_mask_min_excluded_gap` is the smallest such gap "
+           f"and `P1_mask_max_included_deficit` the largest deficit of an included action. {by_id['certified']['count']:,} "
+           f"of {n_comp:,} comparable scenarios are certified.", "",
+           "**Consistency.** Every comparable scenario passed four identities implied by the definitions (P1's "
+           "discounted value is fixed and equals V*, its minimum energy equals the minimum-energy face LP, every "
+           "metric is bounded, and the discounted value does not exceed the success probability); "
+           + (f"{len(errors)} scenario(s) raised an error." if errors else "there were no errors.")
+           + (f" The five Experiment-1 missions have identical ranges here ({checked} checked)." if checked else ""),
+           "", "**Flag definitions** (column names in `scenarios.csv`, rows of `summary.csv`):", ""]
     md += [f"- `{f[0]}`: {f[2]}." for f in FINDINGS]
-    md += ["- `p1_success_gap`: V2 − P1's maximum success; `p4_energy_saving(_pct)`: P1's maximum energy − P4's "
-           "energy (absolute, and % of P1's maximum); `p3_energy_minus_p4`: P3's energy − P4's energy.",
-           f"- Tolerance for strict comparisons: {TOL:g}.", ""]
+    md += [f"- `{k}`: {lab.lower()}." for k, lab, _ in MAGNITUDES]
+    md += [f"- Tolerance for strict comparisons: {TOL:g}.", ""]
     (out / "RESULTS.md").write_text("\n".join(md))
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--source", default=str(ROOT / "evaluations" / "policy_set_search" / "grid_onediag_g0.95"
-                                            / "scenarios.csv"))
-    ap.add_argument("--mc", default=str(ROOT / "evaluations" / "montecarlo" / "grid_onediag_g0.95"))
-    ap.add_argument("--out", default=str(ROOT / "evaluations" / "theory" / "grid_onediag_g0.95"))
-    args = ap.parse_args()
-    out = Path(args.out)
-    with open(args.source, newline="", encoding="utf-8") as fh:
-        raw = list(csv.DictReader(fh))
-    tr = tradeoff_ranges(raw, out / "tradeoff_ranges", Path(args.mc))
-    sdir = out / "scenario_search"
+def scenario_search(source: Path, out: Path) -> None:
+    raw = read_csv(source)
+    checked = cross_check_missions(raw, out / "exp1_tradeoff_ranges" / "summary.csv")
+    sdir = out / "exp2_scenario_analysis"
     write_csv(sdir / "scenarios.csv", [standard_row(r) for r in raw])
     summary, ctx = global_stats(raw)
     write_csv(sdir / "summary.csv", summary)
     br = breakdown(raw)
     write_csv(sdir / "breakdown.csv", br)
     plots(summary, br, ctx, sdir / "plots")
-    results_md(summary, br, ctx, raw, sdir)
-    print(f"tradeoff_ranges: {len(tr)} rows; scenario_search: {len(raw)} scenarios, {len(summary)} statistics, "
-          f"{len(br)} groups; wrote {out}")
+    results_md(summary, br, ctx, raw, sdir, checked)
+    print(f"scenario_search: {len(raw)} scenarios ({dict(Counter(r['status'] for r in raw))}), {len(summary)} "
+          f"statistics, {len(br)} groups; Experiment-1 missions cross-checked: {checked}; wrote {sdir}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    base = ROOT / "evaluations" / "reward_based" / "P1"
+    ap.add_argument("--part", choices=("ranges", "scenarios", "all"), default="all")
+    ap.add_argument("--source", default=str(base / "exp2_scenario_analysis" / "raw_search" / "scenarios.csv"))
+    ap.add_argument("--mc", default=str(base / "exp3_montecarlo"))
+    ap.add_argument("--out", default=str(base))
+    args = ap.parse_args()
+    out = Path(args.out)
+    if args.part in ("ranges", "all"):
+        tr = tradeoff_ranges(out / "exp1_tradeoff_ranges", Path(args.mc))
+        print(f"tradeoff_ranges: {len(tr)} rows; wrote {out / 'exp1_tradeoff_ranges'}")
+    if args.part in ("scenarios", "all"):
+        scenario_search(Path(args.source), out)
 
 
 if __name__ == "__main__":

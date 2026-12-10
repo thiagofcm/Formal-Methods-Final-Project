@@ -10,7 +10,9 @@ uses), this module computes exactly:
     success_probability   P(reach success)
     failure_probability   P(reach a failure state) = termination - success
     nontermination_probability  1 - termination_probability: runs that never stop
-    discounted_value      E[gamma^T 1{success}]   (= success_probability for gamma = 1)
+    discounted_value      E[sum_t gamma^t r_t] = E[gamma^(T-1) 1{success}]  (reward-based:
+                          R = 1 on entering success; = success_probability for gamma = 1;
+                          0 when x0 is already terminal: no transition earns the reward)
     expected_actions      E[T]                     (None if the policy may not terminate)
     expected_energy       E[sum min(cost, battery)] (None if ...)
     expected_recharges    E[number of recharges]    (None if ...)
@@ -30,7 +32,8 @@ classes of nonterminal states: from them success and termination have
 probability 0. On B, the probabilities solve (I - P_BB) p = P_B,target
 (nonsingular: every state of B can leave B, so B is transient), with target =
 success or terminal, and the discounted value solves
-(I - gamma P_BB) v = gamma P_B,success; states outside B are 0, not excluded.
+(I - gamma P_BB) v = P_B,success (the expected one-step reward); states outside
+B are 0, not excluded.
 The policy terminates a.s. iff B contains every reachable nonterminal state
 (then termination_probability = 1). Expectations are finite only then and solve
 (I - P) y = r with r = 1, c or 1{recharge}; otherwise they are infinite and
@@ -116,7 +119,8 @@ def analyze(policy: AnyPolicy, start: State | ProductState, gamma: float) -> Pol
     inner = [x for x in order if not mission.is_terminal(x)]
     if not inner:  # x0 is terminal
         ok = float(mission.is_success(x0))
-        return PolicyAnalysis(policy.name, str(x0), gamma, len(order), True, 1.0, ok, 1.0 - ok, 0.0, ok,
+        # trivially satisfied (or failed) at x0: no transition is taken, so no reward
+        return PolicyAnalysis(policy.name, str(x0), gamma, len(order), True, 1.0, ok, 1.0 - ok, 0.0, 0.0,
                               0.0, 0.0, 0.0)
 
     n = len(inner)
@@ -163,7 +167,7 @@ def analyze(policy: AnyPolicy, start: State | ProductState, gamma: float) -> Pol
         I_B = identity(len(B), format="csr")
         success[B] = _solve(I_B - P_BB, to_success[B])
         finish[B] = _solve(I_B - P_BB, to_terminal[B])
-        value[B] = success[B] if gamma == 1.0 else _solve(I_B - gamma * P_BB, gamma * to_success[B])
+        value[B] = success[B] if gamma == 1.0 else _solve(I_B - gamma * P_BB, to_success[B])
 
     k0 = pos[x0]
     term_p = 1.0 if terminates else min(1.0, float(finish[k0]))

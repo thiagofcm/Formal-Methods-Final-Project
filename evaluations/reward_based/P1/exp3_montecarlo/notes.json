@@ -1,0 +1,33 @@
+{
+ "M1": {
+  "purpose": "Smallest example: one risky shortcut. The diagonal CH\u2013CH2 reaches the target in one move, so the discounted value equals the success probability of that move.",
+  "navigation": "The diagonal CH\u2013CH2 costs 15 with probability 0.97 and 120 (more than the capacity, so the battery is depleted) with probability 0.03. P1's optimal set contains a single policy: take the diagonal (one move, success 0.97, discounted value 0.97 = 0.97 \u00d7 \u03b3\u2070).",
+  "b100": "Start (CH, 100)."
+ },
+ "M2": {
+  "purpose": "Three routes of equal length: P1, which only rewards arrival time, is indifferent among them, while their energy ranges from 24 to 45.",
+  "navigation": "Routes from E to A with three moves: E > CH > B > A (8 + 8 + 8 = 24), E > C > B > A (15 + 22 + 8 = 45), E > CH > D > A (8 + 22 + 15 = 45). Success 1 after exactly three moves: discounted value \u03b3\u00b2 = 0.9025.",
+  "b100": "Start (E, 100)."
+ },
+ "M3": {
+  "purpose": "At battery 50 the volatile corridor D\u2013F (5 w.p. 0.8, 40 w.p. 0.2) makes P1 plan around a recharge whose need depends on the first corridor's cost.",
+  "navigation": "Minimum energy (43.5): B > CH > G > F, recharging at CH first only when the first corridor costs 10 (then B > CH +R > D > F). Maximum energy (45): G > F on both branches.",
+  "b050": "Start (B, 50)."
+ },
+ "M4": {
+  "purpose": "P1 takes the risky diagonal (success 0.97) and is indifferent between a cheap and an expensive approach to it (33.07 vs 53.44).",
+  "navigation": "Minimum energy: A > B > CH > CH2. Maximum energy: A > D > CH > CH2 (21 more corridor energy, slightly offset because the 3% diagonal failure then drains a lower battery: 53.44 \u2212 33.07 = 21 \u2212 0.03 \u00d7 21).",
+  "b100": "Start (A, 100)."
+ },
+ "M5": {
+  "purpose": "Two targets (visit A, then come back to CH) with a necessary recharge at low battery. P1 takes the diagonal and recharges at CH after it, so its recharge count (0.97) depends on the diagonal's outcome; P1's routes to A differ by 41 energy units.",
+  "navigation": "Minimum energy: CH2 > CH (diagonal) +R > B > A > B > CH. Maximum energy: CH2 > CH +R > D > A > D > CH (via the expensive corridors).",
+  "b025": "Start (CH2, 25)."
+ },
+ "findings": [
+  "**Simulation agrees with theory.** For every distinct policy and metric (9 \u00d7 5 = 45 comparisons) the exact value lies inside the Monte Carlo 99% confidence interval (45 of 45; largest |z| = 1.08), and no episode reached the 1,000-action limit.",
+  "**Reward-based discounted return.** A success after n actions returns \u03b3^(n\u22121): in M1 the one-move diagonal returns 1 on success, so the empirical discounted return equals the success rate (0.972); in M2 every episode succeeds after exactly three moves and returns \u03b3\u00b2 = 0.9025.",
+  "**P1 leaves energy undetermined.** The two boundary policies of P1's optimal set have identical success, discounted return, actions and recharges, but mean energy 24.1 vs 45.1 (M2), 43.9 vs 45.2 (M3), 33.4 vs 53.8 (M4) and 46.5 vs 87.2 (M5). In M1 P1's set contains a single policy.",
+  "**Failure risk.** Where the fastest route uses the risky CH\u2013CH2 diagonal (M1, M4, M5), every P1 policy succeeds with probability 0.97 (empirical 0.966\u20130.972)."
+ ]
+}

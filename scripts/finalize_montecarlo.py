@@ -3,13 +3,14 @@
     python scripts/finalize_montecarlo.py --source <run folder of run_montecarlo.py --out>
 
 Reads the per-policy episodes written by run_montecarlo.py and, inside the
-experiment directory (default evaluations/montecarlo/grid_onediag_g0.95):
+experiment directory (default evaluations/reward_based/P1/exp3_montecarlo;
+reward-based P1 only):
 
   <mission>/<cond>/results/<policy>/episodes.csv   one per distinct policy:
         episode, success, energy, actions, recharges, discounted_return, outcome
   <mission>/<cond>/plots/{success,energy,actions}.{png,pdf}
-        grouped bars (P1-P4 x two selections), 99% confidence intervals, exact values
-  summary.csv      one row per selection (40), metrics over all episodes, exact values
+        grouped bars (P1 x two selections), 99% confidence intervals, exact values
+  summary.csv      one row per selection (10), metrics over all episodes, exact values
   RESULTS.md       one table per mission and the main findings
   montecarlo_run.json  provenance of the reused run
 
@@ -32,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 Z99 = 2.5758293035489
-SETS = ("P1", "P2", "P3", "P4")
+SETS = ("P1",)   # reward-based reformulation: P1 only
 # the two selections per planner: (first, second)
 PAIRS = {"P1": ("P1_minE", "P1_maxE"), "P2": ("P2_minE", "P2_cycle"),
          "P3": ("P3_minA", "P3_loop"), "P4": ("P4_minA", "P4_maxA")}
@@ -166,10 +167,11 @@ def plot_mission(rows: dict[str, dict], title: str, folder: Path, episodes: int)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
         handles = [Patch(facecolor=BLUE, label="Policy 1: minimum boundary"),
-                   Patch(facecolor=ORANGE, label="Policy 2: maximum boundary"),
-                   Patch(facecolor=ORANGE_LIGHT, edgecolor=ORANGE, hatch="////",
-                         label="Policy 2: representative loop, ε = 0.1 (not a bound)"),
-                   Line2D([], [], color=INK, marker="|", linestyle="none", markersize=9, label="99% CI"),
+                   Patch(facecolor=ORANGE, label="Policy 2: maximum boundary")]
+        if any(PAIRS[s][1] in ("P2_cycle", "P3_loop") for s in SETS):
+            handles.append(Patch(facecolor=ORANGE_LIGHT, edgecolor=ORANGE, hatch="////",
+                                 label="Policy 2: representative loop, ε = 0.1 (not a bound)"))
+        handles += [Line2D([], [], color=INK, marker="|", linestyle="none", markersize=9, label="99% CI"),
                    Line2D([], [], marker="D", color="white", markeredgecolor=INK, linestyle="none", markersize=5,
                           label="Exact value (theory)")]
         ax.legend(handles=handles, fontsize=7.5, frameon=False, loc="upper center", ncol=3,
@@ -190,7 +192,7 @@ def plot_mission(rows: dict[str, dict], title: str, folder: Path, episodes: int)
 # ------------------------------------------------------------------ main
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", default=str(ROOT / "evaluations" / "montecarlo" / "grid_onediag_g0.95"))
+    ap.add_argument("--root", default=str(ROOT / "evaluations" / "reward_based" / "P1" / "exp3_montecarlo"))
     ap.add_argument("--source", required=True, help="output folder of run_montecarlo.py --out")
     args = ap.parse_args()
     root, src = Path(args.root), Path(args.source)
@@ -265,7 +267,7 @@ def main() -> None:
     write_csv(root / "summary.csv", summary)
     seeds = {(r["seed"], r["action_seed"], r["episodes"], r["max_actions"], r["gamma"]) for r in runs}
     (root / "montecarlo_run.json").write_text(json.dumps({
-        "source": "pilot run of scripts/run_montecarlo.py, reused (no new simulation)",
+        "source": f"scripts/run_montecarlo.py output in {src} (finalized, no new simulation)",
         "distinct_policies": len(runs), "selections": len(summary),
         "episodes_per_policy": runs[0]["episodes"], "seed": runs[0]["seed"], "action_seed": runs[0]["action_seed"],
         "max_actions": runs[0]["max_actions"], "gamma": runs[0]["gamma"], "consistent": len(seeds) == 1,
@@ -282,18 +284,20 @@ def main() -> None:
 
 def write_results_md(root: Path, missions, notes: dict, run: dict) -> None:
     n = run["episodes"]
-    md = ["# Monte Carlo results", "",
+    n_sel = sum(len(PAIRS[s]) for s in SETS)
+    trunc = sum(r["truncated_episodes"] for _, _, _, rows, _, _ in missions for r in rows.values())
+    md = ["# Monte Carlo results (P1, reward-based formulation)", "",
           f"Environment `grid_onediag.yaml`, discount γ = {run['gamma']}. {n:,} episodes per distinct policy "
-          f"(seed {run['seed']}, action limit {run['max_actions']}; no episode was truncated). Five missions, eight "
-          "policy selections each (40); identical selections share one simulation and report the same results.", "",
+          f"(seed {run['seed']}, action limit {run['max_actions']}; "
+          + ("no episode was truncated" if trunc == 0 else f"{trunc} truncated episode(s)") + f"). Five missions, "
+          f"{n_sel} policy selections each ({n_sel * len(missions)}); identical selections share one simulation and "
+          "report the same results.", "",
           "Every metric is averaged over **all** episodes (successful or not), as are the exact values. Cells: "
           "Monte Carlo mean ± empirical standard deviation, with the exact value in brackets. Success: empirical "
-          "rate [exact probability]. Discounted return: γ^T on success, 0 otherwise.", "",
-          "**Boundary policies versus representative loops.** The minimum and maximum selections are *boundary* "
-          "policies: their exact values are the attained extremes of the planner's optimal set. The `cycle` (P2) and "
-          "`loop` (P3) selections are *representative members* that repeat a charger loop with exit probability "
-          "ε = 0.1. They are **not upper bounds**: the sets' suprema of energy (P2), actions and recharges (P2, P3) "
-          "are infinite, and smaller ε gives arbitrarily large values. They illustrate that unboundedness, nothing more.",
+          "rate [exact probability]. Discounted return (reward-based: R = 1 on entering the accepting set): "
+          "γ^(T−1) on a success after T actions, 0 otherwise.", "",
+          "**Selections.** `P1_minE` and `P1_maxE` are the *boundary* policies of P1's optimal set for expected "
+          "energy (fewest expected actions among each); their exact values are the attained extremes of the set.",
           ""]
     for spec, cond, battery, rows, ranges, folder in missions:
         mid = spec["mission_id"]
@@ -312,8 +316,7 @@ def write_results_md(root: Path, missions, notes: dict, run: dict) -> None:
                     d = 3 if m == "discounted" else 2
                     cells.append(f"{fmt(r[f'{m}_mean'], d)} ± {fmt(r[f'{m}_std'], d)} [{fmt(r[f'{m}_theory'], d)}]")
                 md.append(f"| {s} | {SHORT[role]}{shared} | {r['selection_type']} | " + " | ".join(cells) + " |")
-        md += ["", "Exact ranges over each optimal set (for reference: a loop selection is one member, not the "
-               "upper end of these ranges):", "",
+        md += ["", "Exact ranges over P1's optimal set:", "",
                "| Set | Success | Discounted | Energy | Actions | Recharges |", "|---|---|---|---|---|---|"]
         for s in SETS:
             md.append(f"| {s} | " + " | ".join(ranges[s][m] for m in METRICS) + " |")

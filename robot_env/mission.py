@@ -131,7 +131,14 @@ class CompiledProduct:
         self.ends = np.append(self.starts[1:], self.num_pairs)
         self.decision_pos = np.full(n, -1, dtype=np.int64)
         self.decision_pos[self.decision] = np.arange(len(self.decision))
-        self.v0 = self.success.astype(float)  # fixed values: 1 success, 0 otherwise
+        # Reward-based formulation: entering the accepting set F (accepting DFA state,
+        # no physical failure) from a nonterminal state earns R = 1; every other
+        # transition earns 0. Pairs exist only on nonterminal states, so
+        # r(x, a) = sum_{x' in F} P(x'|x,a). Every terminal state (success, failure,
+        # trap, impossible) has zero continuation value.
+        self.reward = (np.bincount(self.entry_pair, weights=self.entry_prob * self.success[self.entry_col],
+                                   minlength=self.num_pairs) if self.num_pairs else np.zeros(0))
+        self.v0 = np.zeros(n)  # terminal continuation values (all 0)
 
     def pairs_of(self, i: int) -> range:
         k = self.decision_pos[i]
@@ -142,11 +149,12 @@ class CompiledProduct:
             yield int(self.entry_col[e]), float(self.entry_prob[e])
 
     def q_values(self, v: np.ndarray, gamma: float) -> np.ndarray:
-        """Q(x, a) = gamma * sum_x' P(x'|x,a) v(x') for every pair."""
+        """Q(x, a) = r(x, a) + gamma * sum_x' P(x'|x,a) v(x') for every pair
+        (v must be 0 on terminal states)."""
         if self.num_pairs == 0:
             return np.zeros(0)
         w = self.entry_prob * v[self.entry_col]
-        return gamma * np.bincount(self.entry_pair, weights=w, minlength=self.num_pairs)
+        return self.reward + gamma * np.bincount(self.entry_pair, weights=w, minlength=self.num_pairs)
 
     def bellman(self, v: np.ndarray, gamma: float) -> np.ndarray:
         out = self.v0.copy()  # terminal states keep their fixed value

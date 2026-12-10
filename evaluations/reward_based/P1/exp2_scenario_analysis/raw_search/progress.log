@@ -1,0 +1,103 @@
+2205 jobs (8820 scenarios) on 20 workers
+[----------------------------------------] 22/2205 jobs (  1.0%)  elapsed      3 s  ETA    327 s  last: F at_C from D
+[----------------------------------------] 44/2205 jobs (  2.0%)  elapsed      4 s  ETA    213 s  last: F at_E from D
+[#---------------------------------------] 66/2205 jobs (  3.0%)  elapsed      6 s  ETA    183 s  last: F at_G from B
+[#---------------------------------------] 88/2205 jobs (  4.0%)  elapsed      8 s  ETA    191 s  last: F(at_A & F at_B) from C
+[#---------------------------------------] 110/2205 jobs (  5.0%)  elapsed     10 s  ETA    185 s  last: F(at_A & F at_CH) from E
+[##--------------------------------------] 132/2205 jobs (  6.0%)  elapsed     12 s  ETA    183 s  last: F(at_A & F at_F) from D
+[##--------------------------------------] 154/2205 jobs (  7.0%)  elapsed     14 s  ETA    183 s  last: F(at_B & F at_A) from A
+[###-------------------------------------] 176/2205 jobs (  8.0%)  elapsed     16 s  ETA    183 s  last: F(at_B & F at_D) from E
+[###-------------------------------------] 198/2205 jobs (  9.0%)  elapsed     18 s  ETA    184 s  last: F(at_B & F at_E) from CH2
+[###-------------------------------------] 220/2205 jobs ( 10.0%)  elapsed     20 s  ETA    184 s  last: F(at_B & F at_CH2) from A
+[####------------------------------------] 242/2205 jobs ( 11.0%)  elapsed     22 s  ETA    181 s  last: F(at_C & F at_D) from C
+[####------------------------------------] 264/2205 jobs ( 12.0%)  elapsed     24 s  ETA    178 s  last: F(at_C & F at_CH) from E
+[#####-----------------------------------] 286/2205 jobs ( 13.0%)  elapsed     27 s  ETA    179 s  last: F(at_C & F at_G) from C
+[#####-----------------------------------] 308/2205 jobs ( 14.0%)  elapsed     29 s  ETA    176 s  last: F(at_D & F at_B) from B
+[#####-----------------------------------] 330/2205 jobs ( 15.0%)  elapsed     31 s  ETA    175 s  last: F(at_D & F at_CH) from B
+[######----------------------------------] 352/2205 jobs ( 16.0%)  elapsed     33 s  ETA    174 s  last: F(at_D & F at_G) from D
+[######----------------------------------] 374/2205 jobs ( 17.0%)  elapsed     34 s  ETA    168 s  last: F(at_CH & F at_A) from D
+[#######---------------------------------] 396/2205 jobs ( 18.0%)  elapsed     35 s  ETA    162 s  last: F(at_CH & F at_C) from F
+[#######---------------------------------] 418/2205 jobs ( 19.0%)  elapsed     37 s  ETA    157 s  last: F(at_CH & F at_F) from D
+[#######---------------------------------] 440/2205 jobs ( 20.0%)  elapsed     38 s  ETA    152 s  last: F(at_CH & F at_CH2) from F
+[########--------------------------------] 462/2205 jobs ( 21.0%)  elapsed     39 s  ETA    148 s  last: F(at_E & F at_C) from E
+[########--------------------------------] 484/2205 jobs ( 22.0%)  elapsed     40 s  ETA    144 s  last: F(at_E & F at_CH) from CH2
+[#########-------------------------------] 506/2205 jobs ( 22.9%)  elapsed     42 s  ETA    140 s  last: F(at_E & F at_CH2) from A
+[#########-------------------------------] 528/2205 jobs ( 23.9%)  elapsed     43 s  ETA    138 s  last: F(at_F & F at_B) from E
+[#########-------------------------------] 550/2205 jobs ( 24.9%)  elapsed     45 s  ETA    134 s  last: F(at_F & F at_CH) from A
+[##########------------------------------] 572/2205 jobs ( 25.9%)  elapsed     46 s  ETA    131 s  last: F(at_F & F at_G) from CH
+[##########------------------------------] 594/2205 jobs ( 26.9%)  elapsed     47 s  ETA    128 s  last: F(at_G & F at_A) from CH2
+[###########-----------------------------] 616/2205 jobs ( 27.9%)  elapsed     48 s  ETA    125 s  last: F(at_G & F at_D) from C
+[###########-----------------------------] 638/2205 jobs ( 28.9%)  elapsed     50 s  ETA    122 s  last: F(at_G & F at_E) from F
+[###########-----------------------------] 660/2205 jobs ( 29.9%)  elapsed     51 s  ETA    119 s  last: F(at_CH2 & F at_A) from C
+[############----------------------------] 682/2205 jobs ( 30.9%)  elapsed     52 s  ETA    116 s  last: F(at_CH2 & F at_C) from G
+[############----------------------------] 704/2205 jobs ( 31.9%)  elapsed     53 s  ETA    114 s  last: F(at_CH2 & F at_E) from B
+[#############---------------------------] 726/2205 jobs ( 32.9%)  elapsed     55 s  ETA    112 s  last: F(at_CH2 & F at_G) from F
+[#############---------------------------] 748/2205 jobs ( 33.9%)  elapsed     57 s  ETA    112 s  last: F at_A & F at_D from A
+[#############---------------------------] 770/2205 jobs ( 34.9%)  elapsed     61 s  ETA    113 s  last: F at_A & F at_E from CH
+[##############--------------------------] 792/2205 jobs ( 35.9%)  elapsed     63 s  ETA    113 s  last: F at_A & F at_CH2 from A
+[##############--------------------------] 814/2205 jobs ( 36.9%)  elapsed     66 s  ETA    112 s  last: F at_B & F at_D from C
+[###############-------------------------] 836/2205 jobs ( 37.9%)  elapsed     69 s  ETA    112 s  last: F at_B & F at_E from G
+[###############-------------------------] 858/2205 jobs ( 38.9%)  elapsed     71 s  ETA    111 s  last: F at_B & F at_CH2 from C
+[###############-------------------------] 880/2205 jobs ( 39.9%)  elapsed     74 s  ETA    111 s  last: F at_C & F at_CH from E
+[################------------------------] 902/2205 jobs ( 40.9%)  elapsed     76 s  ETA    110 s  last: F at_C & F at_G from B
+[################------------------------] 924/2205 jobs ( 41.9%)  elapsed     78 s  ETA    108 s  last: F at_D & F at_CH from E
+[#################-----------------------] 946/2205 jobs ( 42.9%)  elapsed     81 s  ETA    107 s  last: F at_D & F at_G from A
+[#################-----------------------] 968/2205 jobs ( 43.9%)  elapsed     83 s  ETA    106 s  last: F at_CH & F at_E from D
+[#################-----------------------] 990/2205 jobs ( 44.9%)  elapsed     86 s  ETA    105 s  last: F at_CH & F at_G from CH2
+[##################----------------------] 1012/2205 jobs ( 45.9%)  elapsed     88 s  ETA    104 s  last: F at_E & F at_G from D
+[##################----------------------] 1034/2205 jobs ( 46.9%)  elapsed     91 s  ETA    103 s  last: F at_F & F at_G from G
+[###################---------------------] 1056/2205 jobs ( 47.9%)  elapsed     93 s  ETA    101 s  last: F(at_A & F(at_B & F at_CH)) from D
+[###################---------------------] 1078/2205 jobs ( 48.9%)  elapsed     95 s  ETA    100 s  last: F(at_A & F(at_D & F at_CH)) from F
+[###################---------------------] 1100/2205 jobs ( 49.9%)  elapsed     98 s  ETA     98 s  last: F(at_A & F(at_G & F at_CH)) from B
+[####################--------------------] 1122/2205 jobs ( 50.9%)  elapsed    101 s  ETA     97 s  last: F(at_B & F(at_A & F at_CH)) from E
+[####################--------------------] 1144/2205 jobs ( 51.9%)  elapsed    103 s  ETA     95 s  last: F(at_B & F(at_E & F at_CH)) from A
+[#####################-------------------] 1166/2205 jobs ( 52.9%)  elapsed    105 s  ETA     94 s  last: F(at_B & F(at_G & F at_CH)) from E
+[#####################-------------------] 1188/2205 jobs ( 53.9%)  elapsed    108 s  ETA     92 s  last: F(at_C & F(at_A & F at_CH)) from F
+[#####################-------------------] 1210/2205 jobs ( 54.9%)  elapsed    110 s  ETA     90 s  last: F(at_C & F(at_E & F at_CH)) from CH
+[######################------------------] 1232/2205 jobs ( 55.9%)  elapsed    112 s  ETA     88 s  last: F(at_C & F(at_G & F at_CH)) from G
+[######################------------------] 1254/2205 jobs ( 56.9%)  elapsed    114 s  ETA     87 s  last: F(at_D & F(at_B & F at_CH)) from CH
+[#######################-----------------] 1276/2205 jobs ( 57.9%)  elapsed    117 s  ETA     85 s  last: F(at_D & F(at_E & F at_CH)) from F
+[#######################-----------------] 1298/2205 jobs ( 58.9%)  elapsed    119 s  ETA     83 s  last: F(at_D & F(at_CH2 & F at_CH)) from B
+[#######################-----------------] 1320/2205 jobs ( 59.9%)  elapsed    121 s  ETA     81 s  last: F(at_E & F(at_B & F at_CH)) from E
+[########################----------------] 1342/2205 jobs ( 60.9%)  elapsed    125 s  ETA     80 s  last: F(at_E & F(at_F & F at_CH)) from A
+[########################----------------] 1364/2205 jobs ( 61.9%)  elapsed    128 s  ETA     79 s  last: F(at_E & F(at_CH2 & F at_CH)) from D
+[#########################---------------] 1386/2205 jobs ( 62.9%)  elapsed    130 s  ETA     77 s  last: F(at_F & F(at_B & F at_CH)) from G
+[#########################---------------] 1408/2205 jobs ( 63.9%)  elapsed    133 s  ETA     75 s  last: F(at_F & F(at_E & F at_CH)) from D
+[#########################---------------] 1430/2205 jobs ( 64.9%)  elapsed    136 s  ETA     73 s  last: F(at_F & F(at_CH2 & F at_CH)) from CH2
+[##########################--------------] 1452/2205 jobs ( 65.9%)  elapsed    138 s  ETA     72 s  last: F(at_G & F(at_C & F at_CH)) from D
+[##########################--------------] 1474/2205 jobs ( 66.8%)  elapsed    140 s  ETA     70 s  last: F(at_G & F(at_E & F at_CH)) from F
+[###########################-------------] 1496/2205 jobs ( 67.8%)  elapsed    143 s  ETA     68 s  last: F(at_CH2 & F(at_A & F at_CH)) from A
+[###########################-------------] 1518/2205 jobs ( 68.8%)  elapsed    145 s  ETA     66 s  last: F(at_CH2 & F(at_C & F at_CH)) from F
+[###########################-------------] 1540/2205 jobs ( 69.8%)  elapsed    148 s  ETA     64 s  last: F(at_CH2 & F(at_F & F at_CH)) from B
+[############################------------] 1562/2205 jobs ( 70.8%)  elapsed    149 s  ETA     61 s  last: !at_A U at_D from A
+[############################------------] 1584/2205 jobs ( 71.8%)  elapsed    150 s  ETA     59 s  last: !at_A U at_D from G
+[#############################-----------] 1606/2205 jobs ( 72.8%)  elapsed    150 s  ETA     56 s  last: !at_A U at_E from G
+[#############################-----------] 1628/2205 jobs ( 73.8%)  elapsed    151 s  ETA     53 s  last: !at_A U at_CH2 from CH
+[#############################-----------] 1650/2205 jobs ( 74.8%)  elapsed    151 s  ETA     51 s  last: !at_B U at_E from B
+[##############################----------] 1672/2205 jobs ( 75.8%)  elapsed    152 s  ETA     48 s  last: !at_B U at_G from B
+[##############################----------] 1694/2205 jobs ( 76.8%)  elapsed    152 s  ETA     46 s  last: !at_B U at_G from D
+[###############################---------] 1716/2205 jobs ( 77.8%)  elapsed    153 s  ETA     44 s  last: !at_C U at_B from CH
+[###############################---------] 1738/2205 jobs ( 78.8%)  elapsed    154 s  ETA     41 s  last: !at_C U at_CH from G
+[###############################---------] 1760/2205 jobs ( 79.8%)  elapsed    154 s  ETA     39 s  last: !at_C U at_G from A
+[################################--------] 1782/2205 jobs ( 80.8%)  elapsed    155 s  ETA     37 s  last: !at_D U at_A from CH
+[################################--------] 1804/2205 jobs ( 81.8%)  elapsed    155 s  ETA     35 s  last: !at_D U at_C from CH2
+[#################################-------] 1826/2205 jobs ( 82.8%)  elapsed    156 s  ETA     32 s  last: !at_D U at_F from C
+[#################################-------] 1848/2205 jobs ( 83.8%)  elapsed    157 s  ETA     30 s  last: !at_D U at_CH2 from G
+[#################################-------] 1870/2205 jobs ( 84.8%)  elapsed    157 s  ETA     28 s  last: !at_CH U at_C from D
+[##################################------] 1892/2205 jobs ( 85.8%)  elapsed    158 s  ETA     26 s  last: !at_CH U at_E from D
+[##################################------] 1914/2205 jobs ( 86.8%)  elapsed    158 s  ETA     24 s  last: !at_CH U at_CH2 from B
+[###################################-----] 1936/2205 jobs ( 87.8%)  elapsed    159 s  ETA     22 s  last: !at_E U at_D from E
+[###################################-----] 1958/2205 jobs ( 88.8%)  elapsed    159 s  ETA     20 s  last: !at_E U at_CH from B
+[###################################-----] 1980/2205 jobs ( 89.8%)  elapsed    160 s  ETA     18 s  last: !at_E U at_G from C
+[####################################----] 2002/2205 jobs ( 90.8%)  elapsed    161 s  ETA     16 s  last: !at_F U at_B from A
+[####################################----] 2024/2205 jobs ( 91.8%)  elapsed    161 s  ETA     14 s  last: !at_F U at_D from CH
+[#####################################---] 2046/2205 jobs ( 92.8%)  elapsed    162 s  ETA     13 s  last: !at_F U at_CH2 from CH2
+[#####################################---] 2068/2205 jobs ( 93.8%)  elapsed    163 s  ETA     11 s  last: !at_G U at_A from C
+[#####################################---] 2090/2205 jobs ( 94.8%)  elapsed    163 s  ETA      9 s  last: !at_G U at_CH from G
+[######################################--] 2112/2205 jobs ( 95.8%)  elapsed    164 s  ETA      7 s  last: !at_G U at_E from A
+[######################################--] 2134/2205 jobs ( 96.8%)  elapsed    164 s  ETA      5 s  last: !at_G U at_CH2 from D
+[#######################################-] 2156/2205 jobs ( 97.8%)  elapsed    165 s  ETA      4 s  last: !at_CH2 U at_C from B
+[#######################################-] 2178/2205 jobs ( 98.8%)  elapsed    165 s  ETA      2 s  last: !at_CH2 U at_CH from E
+[#######################################-] 2200/2205 jobs ( 99.8%)  elapsed    166 s  ETA      0 s  last: !at_CH2 U at_G from B
+[########################################] 2205/2205 jobs (100.0%)  elapsed    166 s  ETA      0 s  last: !at_CH2 U at_G from F
+8820 scenarios in 166.1 s; comparative mean 0.23 s, max 0.62 s; errors 0; wrote /home/thiagofcm/PhD/Disciplines/Formal_Methods/Formal-Methods-Final-Project/evaluations/reward_p1/policy_set_search/grid_onediag_g0.95

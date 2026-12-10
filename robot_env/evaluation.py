@@ -28,9 +28,12 @@ are exactly those of the deterministic evaluator, and a randomized policy's
 action choices do not shift the transition stream.
 
 gamma is a reporting parameter (0 < gamma <= 1), independent of any planner's
-objective: each episode records the discounted return gamma^actions for
-successes (0 otherwise), whose mean estimates E[gamma^T 1{success}] up to
-truncation; gamma = 1 gives the success indicator. It never affects execution.
+objective: each episode records the reward-based discounted return
+sum_t gamma^t r_t, i.e. gamma^(actions - 1) for a success after actions >= 1
+actions (reward 1 on entering success) and 0 otherwise (including an episode
+that starts already successful: no transition earns the reward). Its mean
+estimates E[gamma^(T-1) 1{success}] up to truncation; gamma = 1 gives the
+success indicator. It never affects execution.
 
 Per episode: outcome, failure reason, number of actions, energy consumed,
 recharges, discounted return. Energy on a failing transition is
@@ -73,7 +76,7 @@ class EpisodeResult:
     actions: int
     energy: int                # sum of min(cost, battery before the action)
     recharges: int
-    discounted_return: float   # gamma ** actions on success, else 0 (reporting gamma)
+    discounted_return: float   # gamma ** (actions - 1) on success after >= 1 action, else 0
     final_location: str        # room, or FAILURE
     final_battery: int
     final_q: int
@@ -160,7 +163,7 @@ def run_policy_episode(env: RobotEnv, policy: AnyPolicy, initial_state: State, m
         actions=n,
         energy=energy,
         recharges=recharges,
-        discounted_return=gamma ** n if outcome == SUCCESS else 0.0,
+        discounted_return=gamma ** (n - 1) if outcome == SUCCESS and n >= 1 else 0.0,
         final_location="FAILURE" if x.s.failed else str(x.s.location),
         final_battery=x.s.battery,
         final_q=x.q,

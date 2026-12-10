@@ -1,0 +1,24 @@
+id,finding,description,count,denominator,percent,min,median,p90,max,mean
+status_comparative,Status: comparative,the mission is neither satisfied nor violated at the start and success is reachable,8193,8820,92.89,,,,,
+status_initially_satisfied,Status: initially_satisfied,the initial state already satisfies the mission (trivially satisfied; reported separately),324,8820,3.67,,,,,
+status_initially_violated,Status: initially_violated,"the initial state already violates it (DFA trap, e.g. !at_X U ... from X)",288,8820,3.27,,,,,
+status_infeasible,Status: infeasible,success is unreachable from the initial state,15,8820,0.17,,,,,
+status_error,Status: error,a consistency check failed,0,8820,0.0,,,,,
+certified,Certified (P1 mask separated),no near-optimal action could have been misclassified (see certification),8193,8193,100.0,,,,,
+p1_success_variable,Success varies within P1's set,P1's optimal set contains policies with different success probabilities,1,8193,0.01,,,,,
+p1_energy_variable,Energy varies within P1's set,P1's optimal set contains policies with different expected energy,3621,8193,44.2,,,,,
+p1_energy_spread_material,Material energy spread,P1's max energy - min energy >= 1 unit and >= 2% of the max,3371,8193,41.14,,,,,
+p1_actions_variable,Actions vary,P1's expected actions are not fixed,469,8193,5.72,,,,,
+p1_recharges_variable,Recharges vary,P1's expected recharges are not fixed,468,8193,5.71,,,,,
+p1_energy_actions_tradeoff,Trade-off: min energy vs min actions,no P1 policy attains both the minimum energy and the minimum expected actions of P1's set,9,8193,0.11,,,,,
+p1_energy_success_tradeoff,Trade-off: min energy vs max success,no P1 policy attains both the minimum energy and the maximum success of P1's set,0,8193,0.0,,,,,
+p1_recharges,Some P1 policy recharges,P1's maximum expected recharges are positive,3626,8193,44.26,,,,,
+p1_necessary_recharges,Every P1 policy recharges,P1's minimum expected recharges are positive,3625,8193,44.25,,,,,
+p1_success_below_one,P1 accepts a failure risk,P1's maximum success over its set is below 1 (whether the risk is avoidable is not assessed here),2335,8193,28.5,,,,,
+p1_bounded,P1 bounded in every metric,no metric is unbounded over P1's set,8193,8193,100.0,,,,,
+p1_energy_spread,"Energy spread within P1's set (max - min, energy units)",over scenarios with p1_energy_variable,3621,8193,44.2,0.0307499999999834,7.0,21.0,59.27669999999999,11.564917047897682
+p1_energy_spread_pct,Energy spread within P1's set (% of max),over scenarios with p1_energy_variable,3621,8193,44.2,0.0419786625529626,13.461538461538462,38.63636363636363,56.75675675675676,17.67400104255265
+p1_success_spread,Success spread within P1's set (max - min),over scenarios with p1_success_variable,1,8193,0.01,0.030000000000000582,0.030000000000000582,0.030000000000000582,0.030000000000000582,0.030000000000000582
+p1_actions_spread,Expected-actions spread within P1's set (max - min),over scenarios with p1_actions_variable,469,8193,5.72,0.0003750000000000142,0.029999999999999805,0.03000000000000025,0.7500000000000053,0.028254770788912427
+p1_energy_actions_gap,Extra expected actions needed by the min-energy policies,over scenarios with p1_energy_actions_tradeoff,9,8193,0.11,0.0037500000000010303,0.011249999999999538,0.19800000000000106,0.7500000000000027,0.1021125000000004
+p1_energy_success_gap,Success given up by the min-energy policies,over scenarios with p1_energy_success_tradeoff,0,8193,0.0,,,,,

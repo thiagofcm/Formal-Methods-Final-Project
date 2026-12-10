@@ -1,0 +1,3 @@
+experiment_id,mission,condition,role,family,set,eps,same_as,evaluate,members_of,success,discounted,energy,actions,recharges,p_truncated_1000,randomized_states,policy_file,note,description,aliases
+M3-b050-P1_minE,M3,b050,P1_minE,P1_minE,P1,,,True,P1,1.0,0.8799374999999999,43.5,3.5,0.5,0.0,0,policies/P1_minE.json,,P1 set: minimum expected energy (fewest expected actions among those),
+M3-b050-P1_maxE,M3,b050,P1_maxE,P1_maxE,P1,,,True,P1,1.0,0.8799374999999999,45.0,3.5,0.5,0.0,0,policies/P1_maxE.json,,P1 set: maximum expected energy (fewest expected actions among those),

@@ -6,7 +6,8 @@ history-dependent policies (every terminating policy has the occupancy measure
 of a stationary randomized one). Metrics from the initial state x0:
 
     success     S = P(reach success)
-    discounted  D = E[gamma^tau 1{success}]        (tau = number of actions)
+    discounted  D = E[sum_t gamma^t r_t] = E[gamma^(tau-1) 1{success}]
+                (reward-based: R = 1 on entering success; tau = number of actions)
     energy      C = E[sum of energy drawn]
     actions     T = E[tau]
     recharges   R = E[number of recharges]
@@ -25,7 +26,8 @@ reach, use only actions of a mask A_k, and that terminate with probability 1:
     A4 = {a in A1 : reduced cost of a = 0}  in  min C over Q(A1)
   * Pi1: a stationary pi attains V*(x0) iff it uses A* where it goes (with
     gamma < 1 every reached state has positive weight). Every such policy
-    terminates: a closed nonterminal class C under A* actions would satisfy
+    terminates: a closed nonterminal class C under A* actions earns no reward
+    inside C (no transition leaves C, so none enters success), hence
     V* = gamma E[V*] on C, so max_C V* <= gamma max_C V*, V* = 0 on C; but every
     nonterminal state has V* > 0. Hence P1's set has no end component.
   * Pi2: if pi entered a closed nonterminal class with probability p > 0,
@@ -64,7 +66,8 @@ component state can exit (pruning), so pi_eps terminates for every eps > 0.
 The growth of pi_eps is computed exactly as a constructive check.
 
 Discounted reachability is linear in the discounted occupancy measure
-(occupancy LP with gamma < 1, finite for every policy). Its maximum over a
+(occupancy LP with gamma < 1, finite for every policy): D = sum d_gamma(x,a) r(x,a),
+with r(x,a) = P(success | x,a) the expected immediate reward. Its maximum over a
 masked MDP is attained by a terminating deterministic policy; its minimum is
 taken over all policies of the pruned masked MDP, terminating or not, because
 D is continuous in the policy and every policy over the mask is the limit of
@@ -207,9 +210,10 @@ class PolicySet:
 
 # ------------------------------------------------------------------ weights
 def metric_weights(c: _Compiled, gamma: float) -> dict[str, np.ndarray]:
-    """Per-pair weights; 'discounted' is used with the discounted occupancy measure."""
+    """Per-pair weights; 'discounted' (the expected immediate reward r = P(success | x,a))
+    is used with the discounted occupancy measure."""
     s = success_coefficients(c)
-    return {"success": s, "discounted": gamma * s, "energy": c.pair_energy,
+    return {"success": s, "discounted": s, "energy": c.pair_energy,
             "actions": np.ones(c.num_pairs),
             "recharges": np.array([a == RECHARGE for a in c.pair_action], dtype=float)}
 
@@ -341,10 +345,10 @@ def chain_metrics(c: _Compiled, pi: np.ndarray, i0: int, gamma: float, weights: 
     """Exact metrics from i0 of the stationary randomized policy pi (probability per
     pair; rows sum to 1 on the states it reaches). Expectations are None if the
     policy does not terminate with probability 1 (as policy_analysis.analyze)."""
-    if c.terminal[i0]:
+    if c.terminal[i0]:  # no transition taken: no reward (trivially satisfied or failed at i0)
         ok = float(c.success[i0])
-        return {"terminates": True, "success": ok, "discounted": ok, **{k: 0.0 for k in ("energy", "actions",
-                                                                                         "recharges")}}
+        return {"terminates": True, "success": ok, "discounted": 0.0, **{k: 0.0 for k in ("energy", "actions",
+                                                                                          "recharges")}}
     active = pi > 0
     reach = _reachable(c, active, i0)
     idx = np.flatnonzero(reach)
@@ -381,7 +385,7 @@ def chain_metrics(c: _Compiled, pi: np.ndarray, i0: int, gamma: float, weights: 
         PBB = P[B][:, B]
         I_B = identity(len(B), format="csr")
         succ[B] = solve(I_B - PBB, to_succ[B])
-        disc[B] = solve(I_B - gamma * PBB, gamma * to_succ[B])
+        disc[B] = solve(I_B - gamma * PBB, to_succ[B])
     out: dict[str, Any] = {"terminates": bool(can.all()), "success": float(succ[k0]), "discounted": float(disc[k0])}
     for name in ("energy", "actions", "recharges"):
         if out["terminates"]:
@@ -592,6 +596,64 @@ def optimal_masks(p1: Plan, p2: ReachabilityPlan, start: State | ProductState) -
     m3 = prune(c, a3, i0)
     return OptimalMasks(x0, i0, {"P1": m1, "P2": m2, "P3": m3, "P4": m4},
                         {"P1": info1, "P2": info2, "P3": info3, "P4": info4}, {"P3": lp3, "P4": lp4})
+
+
+# ------------------------------------------------------------------ P1 only
+@dataclass(frozen=True)
+class P1Masks:
+    """P1's pruned optimal mask from x0 and its min-energy optimal face (used to
+    select P1_minE), with diagnostics."""
+    x0: ProductState
+    i0: int
+    mask: np.ndarray
+    info: MaskInfo
+    min_energy_face: np.ndarray       # pruned min-energy face of Q(mask)
+    min_energy_info: MaskInfo
+    min_energy_lp: OccupancySolution
+
+
+def optimal_mask_p1(p1: Plan, start: State | ProductState) -> P1Masks:
+    """Pruned mask of P1's optimal set: a stationary policy belongs to it iff, on the
+    states it reaches from x0, it uses only mask pairs and terminates with probability 1."""
+    c = p1._c
+    x0 = start if isinstance(start, ProductState) else p1.lift(start)
+    require_feasible(p1, x0)
+    if c.terminal[c.index[x0]]:
+        raise ValueError(f"{x0} is terminal: nothing to compare")
+    i0 = c.index[x0]
+    a1, info1 = certified_a_star(p1)
+    m1 = prune(c, a1, i0)
+    info1 = _mask_info("A*", a1, p1._policy_values[c.pair_state] - c.q_values(p1._policy_values, p1.gamma),
+                       info1.tolerance, info1.certified_value_error, region=_region_pairs(c, m1))
+    face, finfo, lp = _face(c, m1, i0, "A*_minE")
+    return P1Masks(x0, i0, m1, info1, prune(c, face, i0), finfo, lp)
+
+
+def analyze_p1_set(p1: Plan, start: State | ProductState, gamma: float | None = None) -> dict[str, PolicySet]:
+    """Ranges of the five metrics over P1's optimal policy set from `start`
+    (returned as {"P1": PolicySet}, the format of analyze_policy_sets)."""
+    om = optimal_mask_p1(p1, start)
+    c, x0, i0 = p1._c, om.x0, om.i0
+    gamma = p1.gamma if gamma is None else gamma
+    s1 = _SetAnalyzer("P1", p1, om.mask, om.info, i0, gamma, metric_weights(c, gamma), False).run(x0)
+    s1.checks["min_energy_lp"] = om.min_energy_lp.objective
+    # Lexicographic trade-off probes over the min-energy face (exact LPs): can P1's
+    # minimum energy be reached together with its minimum actions / maximum success?
+    w = metric_weights(c, gamma)
+    s1.checks["minE_actions_min"] = solve_occupancy_lp(c, i0, om.min_energy_face, w["actions"], "min").objective
+    s1.checks["minE_success_max"] = solve_occupancy_lp(c, i0, om.min_energy_face, w["success"], "max").objective
+    r = s1.ranges
+    checks = [
+        ("P1 discounted fixed = V*", r["discounted"].fixed and _close(r["discounted"].lower, p1.policy_value(x0))),
+        ("P1 min energy = min-energy face LP", _close(r["energy"].lower, om.min_energy_lp.objective)),
+        ("P1 bounded in every metric", all(math.isfinite(r[m].upper) for m in METRICS)),
+        ("P1 discounted <= success", r["discounted"].upper <= r["success"].upper + 1e-9),
+    ]
+    for name, ok in checks:
+        if not ok:
+            raise RuntimeError(f"P1 policy-set consistency check failed: {name}")
+    s1.checks["consistency_checks"] = len(checks)
+    return {"P1": s1}
 
 
 def analyze_policy_sets(p1: Plan, p2: ReachabilityPlan, start: State | ProductState,

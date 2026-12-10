@@ -8,7 +8,7 @@
 
 Reads the configuration and the stored Monte Carlo policies only; it does not
 modify any result. Usage:
-  python scripts/plot_map.py [--out evaluations/figures]
+  python scripts/plot_map.py [--out figures]
 """
 
 from __future__ import annotations
@@ -311,7 +311,7 @@ def style(ax, ylim=YLIM):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--out", default=str(ROOT / "evaluations" / "figures"))
+    ap.add_argument("--out", default=str(ROOT / "figures"))
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

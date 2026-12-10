@@ -149,7 +149,7 @@ def progress(done: int, total: int, t0: float, last: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", default=str(ROOT / "evaluations" / "montecarlo" / "grid_onediag_g0.95"))
+    ap.add_argument("--root", default=str(ROOT / "evaluations" / "reward_based" / "P1" / "exp3_montecarlo"))
     ap.add_argument("--episodes", type=int, required=True)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
