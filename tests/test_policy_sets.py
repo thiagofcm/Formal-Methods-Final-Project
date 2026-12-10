@@ -1,4 +1,6 @@
-"""Ranges over the optimal policy sets (policy_sets.py), on MDPs with known answers."""
+"""Ranges over the optimal policy sets (analysis/policy_sets.py), on MDPs with known answers.
+
+P2-P4 use the draft planners (not yet validated under the reward-based formulation)."""
 
 import math
 from pathlib import Path
@@ -9,19 +11,14 @@ import pytest
 from robot_env import RobotMDP, State, load_config
 
 pytest.importorskip("spot")
-from robot_env.occupancy import OccupancyLPError, solve_occupancy_lp  # noqa: E402
-from robot_env.planning import plan  # noqa: E402
-from robot_env.policy_analysis import analyze  # noqa: E402
-from robot_env.policy_sets import (  # noqa: E402
-    METRICS,
-    a2_mask,
-    analyze_policy_sets,
-    chain_metrics,
-    end_components,
-    metric_weights,
-    prune,
-)
-from robot_env.reachability_planning import plan_reachability_product  # noqa: E402
+from robot_env.solvers.occupancy import OccupancyLPError, solve_occupancy_lp  # noqa: E402
+from robot_env.planners.p1_discounted_reachability import plan  # noqa: E402
+from robot_env.analysis.exact_metrics import analyze  # noqa: E402
+from robot_env.analysis.policy_sets import METRICS, analyze_optimal_set, chain_metrics, metric_weights  # noqa: E402
+from robot_env.planners.p2_max_success_min_actions import a2_mask, plan_reachability_product  # noqa: E402
+from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from  # noqa: E402
+from robot_env.planners.p4_discounted_min_energy import plan_energy_from  # noqa: E402
+from robot_env.solvers.action_masks import end_components, prune  # noqa: E402
 
 from test_occupancy import two_routes  # noqa: E402
 from test_reachability_energy_planning import all_policies, brute_force_mdp  # noqa: E402
@@ -34,7 +31,10 @@ G = 0.95
 def sets_for(mdp, start, formula="F at_G", gamma=G):
     p1 = plan(formula, mdp, gamma)
     p2 = plan_reachability_product(p1.product, _compiled=p1._c)
-    return p1, p2, analyze_policy_sets(p1, p2, start)
+    sets = {}
+    for p in (p1, p2, plan_reachability_energy_from(p2, start), plan_energy_from(p1, start)):
+        sets.update(analyze_optimal_set(p, start, gamma))
+    return p1, p2, sets
 
 
 def rng(r, lo, hi, lo_att=True, hi_att=True):
@@ -57,10 +57,10 @@ def test_two_tied_routes_bounded():
     r1, r2 = s["P1"].ranges, s["P2"].ranges
     rng(r1["energy"], 2, 8)
     assert r1["actions"].fixed and r1["actions"].lower == pytest.approx(2)
-    assert r1["discounted"].fixed and r1["discounted"].lower == pytest.approx(G ** 2)
+    assert r1["discounted"].fixed and r1["discounted"].lower == pytest.approx(G)  # 2 actions: gamma^1
     rng(r2["energy"], 2, 10)
     rng(r2["actions"], 2, 10)          # ten unit-cost moves use the whole battery
-    rng(r2["discounted"], G ** 10, G ** 2)
+    rng(r2["discounted"], G ** 9, G)
     for k in ("P1", "P2"):
         r = s[k].ranges
         assert r["recharges"].fixed and r["recharges"].lower == 0
@@ -70,7 +70,7 @@ def test_two_tied_routes_bounded():
         assert s[k].ranges["energy"].fixed and s[k].ranges["energy"].lower == pytest.approx(2)
 
 
-@pytest.mark.parametrize("battery,actions,recharges,disc", [(10, 2, 0, G ** 2), (1, 3, 1, G ** 3)])
+@pytest.mark.parametrize("battery,actions,recharges,disc", [(10, 2, 0, G), (1, 3, 1, G ** 2)])
 def test_recharge_loop_unbounded_in_undiscounted_sets(battery, actions, recharges, disc):
     """CH (charger) - A - G, unit costs. Discounting forbids delay: P1 = P4, all fixed.
     P2 keeps V2 = 1 under CH <-> A round trips (energy 2 each) and recharges:
@@ -104,7 +104,7 @@ def test_recharge_loop_unbounded_in_undiscounted_sets(battery, actions, recharge
 
 def test_discounted_tie_with_different_success():
     """S-G succeeds w.p. .95 = gamma in one action, S-M-G surely in two: the
-    discounted values tie (.95 gamma = gamma^2), so P1's set contains both routes."""
+    discounted values tie (.95 * gamma^0 = 1 * gamma^1), so P1's set contains both routes."""
     mdp = env({"S": {}, "M": {}, "G": {}, "CH": {"charger": True}},
               [("S", "G", {1: 0.95, 20: 0.05}), ("S", "M", {3: 1.0}), ("M", "G", {3: 1.0})])
     _, _, s = sets_for(mdp, State("S", 10))
@@ -112,7 +112,7 @@ def test_discounted_tie_with_different_success():
     rng(r1["success"], 0.95, 1.0)
     rng(r1["actions"], 1, 2)
     rng(r1["energy"], 0.95 * 1 + 0.05 * 10, 6)
-    assert r1["discounted"].fixed and r1["discounted"].lower == pytest.approx(G ** 2)
+    assert r1["discounted"].fixed and r1["discounted"].lower == pytest.approx(G)
     r4 = s["P4"].ranges  # min energy within P1's set: the risky route
     assert r4["energy"].lower == pytest.approx(1.45) and r4["success"].lower == pytest.approx(0.95)
     for k in ("P2", "P3"):  # the risky route loses probability: only the safe one
@@ -248,8 +248,8 @@ def test_grid_onediag_sets():
 def test_max_discounted_extraction_stays_in_terminating_face():
     """Regression: ranking over the unpruned optimal D-face could pick pairs leading to
     states where the face cannot terminate, falling back to non-optimal actions there.
-    F at_CH2 from (A, 75): P2's max D (0.8145) must be reproduced by its boundary policy."""
+    F at_CH2 from (A, 75): P2's max D (0.95^3, 4 actions) must be reproduced by its boundary policy."""
     mdp = RobotMDP(load_config(ROOT / "configs" / "grid_onediag.yaml"))
     _, _, s = sets_for(mdp, State("A", 75), "F at_CH2")
     d = s["P2"].ranges["discounted"]
-    assert d.upper == pytest.approx(0.95 ** 4) and d.upper_attained
+    assert d.upper == pytest.approx(0.95 ** 3) and d.upper_attained

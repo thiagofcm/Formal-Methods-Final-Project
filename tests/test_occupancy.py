@@ -6,16 +6,15 @@ import pytest
 from robot_env import State
 
 pytest.importorskip("spot")
-from robot_env.occupancy import (  # noqa: E402
+from robot_env.solvers.occupancy import (  # noqa: E402
     ExtraRow,
     OccupancyLPError,
-    expected_totals,
     solve_occupancy_lp,
     success_coefficients,
     support_ranking_pairs,
-    terminates_everywhere,
 )
-from robot_env.reachability_planning import plan_reachability  # noqa: E402
+from robot_env.solvers.markov_chain import expected_totals, terminates_everywhere  # noqa: E402
+from robot_env.planners.p2_max_success_min_actions import plan_reachability  # noqa: E402
 
 from test_reachability_planning import env, loop_mdp  # noqa: E402
 

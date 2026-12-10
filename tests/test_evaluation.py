@@ -12,8 +12,8 @@ import pytest
 from robot_env import Action, RobotMDP, State, load_config
 
 pytest.importorskip("spot")
-import robot_env.evaluation as evaluation_module  # noqa: E402
-from robot_env.evaluation import (  # noqa: E402
+import robot_env.analysis.monte_carlo as evaluation_module  # noqa: E402
+from robot_env.analysis.monte_carlo import (  # noqa: E402
     FAILURE,
     SUCCESS,
     TRUNCATED,
@@ -22,10 +22,11 @@ from robot_env.evaluation import (  # noqa: E402
     run_name,
     write_csv,
 )
-from robot_env.mission import Mission  # noqa: E402
-from robot_env.planning import MissionInfeasibleError, plan  # noqa: E402
-from robot_env.policy import ProductPolicy  # noqa: E402
-from robot_env.policy_analysis import analyze  # noqa: E402
+from robot_env.formal.mission import Mission  # noqa: E402
+from robot_env.formal.mission import MissionInfeasibleError  # noqa: E402
+from robot_env.planners.p1_discounted_reachability import plan  # noqa: E402
+from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
+from robot_env.analysis.exact_metrics import analyze  # noqa: E402
 
 from test_planning import detour_config, doomed_config  # noqa: E402
 
@@ -60,20 +61,20 @@ def test_defaults_and_gamma_range():
 
 
 def test_risky_policy_statistics(detour):
-    """gamma = 0.5: the direct corridor, success w.p. 0.5 in one action."""
+    """gamma = 0.5: the direct corridor, success w.p. 0.5 in one action (return gamma^0 = 1)."""
     pol = policy_of("F at_G", detour, 0.5)
     ev = evaluate(pol, cfg("S", 10, 0.5, episodes=4000, seed=1))
     s = ev.summary
     assert s["policy"] == "P1" and s["formula"] == "F at_G" and s["first_action"] == "move(G)"
     assert s["success_rate_pct"] == pytest.approx(50.0, abs=3.0)
     assert s["empirical_success_probability"] == pytest.approx(0.5, abs=0.03)
-    assert s["empirical_discounted_value"] == pytest.approx(0.25, abs=0.015)
+    assert s["empirical_discounted_value"] == pytest.approx(0.5, abs=0.03)
     assert s["success_rate_pct"] + s["failure_rate_pct"] == 100.0 and s["truncation_rate_pct"] == 0.0
     assert s["failure_battery_pct"] == s["failure_rate_pct"] and s["failure_trap_pct"] == 0.0
     for r in ev.episodes:
         assert r.actions == 1 and r.trajectory == "move(G)"
         if r.outcome == SUCCESS:
-            assert r.energy == 4 and r.discounted_return == 0.5
+            assert r.energy == 4 and r.discounted_return == 1.0
         else:
             # sampled cost 20 > battery 10: only the 10 available units are consumed
             assert r.outcome == FAILURE and r.failure_reason == "battery"
@@ -81,14 +82,14 @@ def test_risky_policy_statistics(detour):
     assert s["energy_mean_success"] == 4 and s["energy_std_success"] == 0
     assert s["actions_mean_all"] == 1 and s["actions_std_all"] == 0
     a = analyze(pol, State("S", 10), 0.5)
-    assert a.discounted_value == pytest.approx(0.25) and a.success_probability == pytest.approx(0.5)
+    assert a.discounted_value == pytest.approx(0.5) and a.success_probability == pytest.approx(0.5)
 
 
 def test_detour_policy_matches_analysis(detour):
     pol = policy_of("F at_G", detour, 0.95)
     s = evaluate(pol, cfg("S", 10, 0.95, episodes=4000, seed=2)).summary
     a = analyze(pol, State("S", 10), 0.95)
-    assert a.discounted_value == pytest.approx(0.95**2 * 0.9)
+    assert a.discounted_value == pytest.approx(0.95 * 0.9)  # 2 actions, success 0.9
     assert s["success_rate_pct"] == pytest.approx(90.0, abs=2.0)
     assert s["empirical_discounted_value"] == pytest.approx(a.discounted_value, abs=0.02)
     assert s["empirical_success_probability"] == pytest.approx(a.success_probability, abs=0.02)
@@ -104,7 +105,7 @@ def test_reporting_gamma_does_not_affect_execution(detour):
     assert strip(evs[0.5]) == strip(evs[0.95]) == strip(evs[1.0])
     for g, ev in evs.items():
         for r in ev.episodes:
-            assert r.discounted_return == (g ** r.actions if r.outcome == SUCCESS else 0.0)
+            assert r.discounted_return == (g ** (r.actions - 1) if r.outcome == SUCCESS else 0.0)
     s1 = evs[1.0].summary
     assert s1["empirical_discounted_value"] == s1["empirical_success_probability"]
     assert evs[0.5].summary["success_rate_pct"] == s1["success_rate_pct"]
@@ -129,7 +130,7 @@ def test_evaluator_does_not_import_planners():
     tree = ast.parse(Path(evaluation_module.__file__).read_text())
     imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     imported |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-    assert not any("planning" in (m or "") for m in imported), imported
+    assert not any("planner" in (m or "") or "planning" in (m or "") for m in imported), imported
 
 
 def test_undefined_action_is_an_error(detour):
@@ -163,7 +164,7 @@ def test_env_max_steps_is_ignored(detour):
 def test_initial_success_and_trap(four_rooms):
     pol = policy_of("F at_A", four_rooms, 0.9)
     (r,) = evaluate(pol, cfg("A", 40, 0.9, episodes=1)).episodes
-    assert r.outcome == SUCCESS and r.actions == 0 and r.discounted_return == 1.0
+    assert r.outcome == SUCCESS and r.actions == 0 and r.discounted_return == 0.0  # no transition earned R
 
     # Impossible from the start: rejected before execution.
     pol = policy_of("!at_C U at_D", four_rooms, 0.9)
@@ -204,7 +205,7 @@ def test_reproducible_and_counts(four_rooms):
     for r in a.episodes:
         assert r.recharges == r.trajectory.split().count("recharge")
         assert r.actions == len(r.trajectory.split())
-        assert r.discounted_return == (0.95 ** r.actions if r.outcome == SUCCESS else 0.0)
+        assert r.discounted_return == (0.95 ** (r.actions - 1) if r.outcome == SUCCESS else 0.0)
 
 
 def test_csv_output(detour, tmp_path):

@@ -12,7 +12,7 @@ Writes, under evaluations/reward_based/P1/:
 
   exp1_tradeoff_ranges/   Experiment 1: the five Monte Carlo missions. The exact ranges
                      over P1's optimal policy set are computed here
-                     (robot_env.policy_sets.analyze_p1_set): summary.csv (5 rows)
+                     (robot_env.analysis.policy_sets.analyze_optimal_set): summary.csv (5 rows)
                      and RESULTS.md
   exp2_scenario_analysis/ Experiment 2: all 8,820 scenarios, read from the raw output of
                      scripts/explore_policy_sets.py
@@ -210,14 +210,14 @@ def range_row(mid: str, formula: str, loc: str, battery: int, s) -> dict:
 
 def tradeoff_ranges(out: Path, mc_root: Path) -> list[dict]:
     from robot_env import RobotMDP, State, load_config
-    from robot_env.planning import plan
-    from robot_env.policy_sets import analyze_p1_set
+    from robot_env.planners.p1_discounted_reachability import plan
+    from robot_env.analysis.policy_sets import analyze_optimal_set
 
     mdp = RobotMDP(load_config(str(CONFIG)))
     rows = []
     md = ["# Theoretical trade-off ranges: five selected missions (P1, reward-based formulation)", "",
           "Exact ranges of the five metrics over P1's full set of discounted-reachability-optimal stationary "
-          "(randomized) policies, infinite horizon (`robot_env/policy_sets.py`, `analyze_p1_set`). Environment "
+          "(randomized) policies, infinite horizon (`robot_env/analysis/policy_sets.py`, `analyze_optimal_set`). Environment "
           f"`grid_onediag.yaml`, discount γ = {GAMMA}. These are the missions of the Monte Carlo experiments "
           "(`evaluations/reward_based/P1/exp3_montecarlo/`).", "",
           "**Formulation.** Reward R = 1 on entering the accepting set (accepting DFA state, no physical failure), "
@@ -234,7 +234,7 @@ def tradeoff_ranges(out: Path, mc_root: Path) -> list[dict]:
         x0 = p1.lift(State(loc, battery))
         if p1.is_terminal(x0) or not p1.is_feasible(x0):
             raise RuntimeError(f"{mid}: initial state is not comparative")
-        s = analyze_p1_set(p1, State(loc, battery), GAMMA)["P1"]
+        s = analyze_optimal_set(p1, State(loc, battery), GAMMA)["P1"]
         if not s.mask.separated:
             raise RuntimeError(f"{mid}: P1 mask not certified")
         row = range_row(mid, formula, loc, battery, s)

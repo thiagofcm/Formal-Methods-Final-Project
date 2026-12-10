@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 
 from robot_env import RobotMDP, State, load_config
-from robot_env.model import RECHARGE, Action
-from robot_env.planning import plan
-from robot_env.stochastic_policy import StochasticProductPolicy
+from robot_env.environment.model import RECHARGE, Action
+from robot_env.planners.p1_discounted_reachability import plan
+from robot_env.policies.stochastic import StochasticProductPolicy
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,7 +41,7 @@ def test_rejects_bad_distributions(mission):
 # ------------------------------------------------------------------ evaluation and exact analysis
 def _loop_policy(mission):
     """Deterministic P1 policy, except at (CH, 100): recharge w.p. 0.9 (free loop), else its action."""
-    from robot_env.planning import plan as _plan
+    from robot_env.planners.p1_discounted_reachability import plan as _plan
     p1 = _plan("F at_CH2", mission.mdp, 0.95)
     acts = dict(p1.policy())
     x = mission.lift(State("CH", 100))
@@ -52,8 +52,8 @@ def _loop_policy(mission):
 
 
 def test_deterministic_policy_gives_identical_episodes(mission):
-    from robot_env.evaluation import EvaluationConfig, evaluate
-    from robot_env.planning import plan as _plan
+    from robot_env.analysis.monte_carlo import EvaluationConfig, evaluate
+    from robot_env.planners.p1_discounted_reachability import plan as _plan
     p1 = _plan("F at_CH2", mission.mdp, 0.95)
     det = p1.as_policy()
     cfg = EvaluationConfig("A", 100, 0.95, episodes=200, seed=3)
@@ -66,9 +66,9 @@ def test_deterministic_policy_gives_identical_episodes(mission):
 def test_randomized_analysis_and_monte_carlo_agree(mission):
     import math
     import numpy as np
-    from robot_env.evaluation import EvaluationConfig, evaluate
-    from robot_env.policy_analysis import analyze
-    from robot_env.policy_sets import chain_metrics, metric_weights
+    from robot_env.analysis.monte_carlo import EvaluationConfig, evaluate
+    from robot_env.analysis.exact_metrics import analyze
+    from robot_env.analysis.policy_sets import chain_metrics, metric_weights
     p1, pol, x = _loop_policy(mission)
     c = p1._c
     pi = np.zeros(c.num_pairs)

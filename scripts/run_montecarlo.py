@@ -10,7 +10,7 @@ that are identical to another one (same_as) are reported with that policy's
 results. Policies and theory are never modified.
 
 Per distinct policy, before simulating, the exact metrics are recomputed from
-the saved policy file with robot_env.policy_analysis.analyze (an implementation
+the saved policy file with robot_env.analysis.exact_metrics.analyze (an implementation
 independent of the one that produced the theory files) and must agree with
 selected_policies.csv. Then config.episodes episodes are run with the
 (deterministic or randomized) policy, seed --seed for every policy (common
@@ -85,10 +85,10 @@ def _mc_stats(summary: dict, episodes: list) -> dict[str, tuple[float, float]]:
 
 def run_job(job: dict, episodes: int, seed: int, out_root: Path | None) -> dict:
     from robot_env import RobotMDP, load_config
-    from robot_env.evaluation import EvaluationConfig, evaluate, write_csv, write_row_csv
-    from robot_env.policy import ProductPolicy
-    from robot_env.policy_analysis import analyze
-    from robot_env.stochastic_policy import StochasticProductPolicy
+    from robot_env.analysis.monte_carlo import EvaluationConfig, evaluate, write_csv, write_row_csv
+    from robot_env.policies.deterministic import ProductPolicy
+    from robot_env.analysis.exact_metrics import analyze
+    from robot_env.policies.stochastic import StochasticProductPolicy
 
     t0 = time.perf_counter()
     mdir, r = Path(job["mission_dir"]), job["row"]
@@ -99,7 +99,7 @@ def run_job(job: dict, episodes: int, seed: int, out_root: Path | None) -> dict:
     policy = cls.load(path, mdp=mdp)
 
     # exact metrics from the saved file, independent implementation
-    from robot_env.model import State
+    from robot_env.environment.model import State
     an = analyze(policy, State(job["location"], job["battery"]), job["gamma"])
     exact = {"success": an.success_probability, "discounted": an.discounted_value,
              "energy": an.expected_energy, "actions": an.expected_actions, "recharges": an.expected_recharges}
@@ -132,7 +132,7 @@ def run_job(job: dict, episodes: int, seed: int, out_root: Path | None) -> dict:
     run = {"experiment_id": r["experiment_id"], "policy_file": str(path.relative_to(mdir)), "episodes": episodes,
            "seed": seed, "action_seed": None, "max_actions": job["max_actions"], "gamma": job["gamma"],
            "seconds": round(t_sim, 3), "policy_type": ev.summary["policy_type"]}
-    from robot_env.evaluation import policy_seed
+    from robot_env.analysis.monte_carlo import policy_seed
     run["action_seed"] = policy_seed(seed)
     (folder / "run.json").write_text(json.dumps(run, indent=1) + "\n")
     return {"row": r, "exact": exact, "comp": comp, "summary": ev.summary, "seconds": t_sim,

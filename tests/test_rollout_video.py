@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from robot_env import FAILURE, RECHARGE, Action, RobotEnv, State, load_config
-from robot_env.rollout import (
+from robot_env.environment.rollout import (
     END_DEPLETED,
     END_MAX_STEPS,
     END_SCRIPT,
@@ -58,7 +58,7 @@ def test_random_episode_reproducible(env):
 def test_render_smoke(env, tmp_path):
     pytest.importorskip("matplotlib")
     pytest.importorskip("imageio_ffmpeg")
-    from robot_env.render.video import TrajectoryRenderer, VideoSettings
+    from robot_env.environment.video import TrajectoryRenderer, VideoSettings
 
     pol = ScriptedPolicy([Action.move("B"), Action.move("CH"), RECHARGE])
     t = run_episode(env, pol, initial_state=State("A", 100), seed=0)

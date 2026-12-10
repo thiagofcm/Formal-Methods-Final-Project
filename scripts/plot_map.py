@@ -30,11 +30,11 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import FancyArrowPatch  # noqa: E402
 
-from robot_env.config import load_config  # noqa: E402
-from robot_env.env import RobotEnv  # noqa: E402
-from robot_env.evaluation import run_policy_episode  # noqa: E402
-from robot_env.model import RECHARGE, RobotMDP, State  # noqa: E402
-from robot_env.policy import ProductPolicy  # noqa: E402
+from robot_env.environment.config import load_config  # noqa: E402
+from robot_env.environment.env import RobotEnv  # noqa: E402
+from robot_env.analysis.monte_carlo import run_policy_episode  # noqa: E402
+from robot_env.environment.model import RECHARGE, RobotMDP, State  # noqa: E402
+from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "configs" / "grid_onediag.yaml"

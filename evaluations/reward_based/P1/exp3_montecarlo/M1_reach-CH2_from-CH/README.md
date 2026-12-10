@@ -12,7 +12,7 @@ The diagonal CH–CH2 costs 15 with probability 0.97 and 120 (more than the capa
 
 ## Selected policies
 
-Deterministic boundary policies are stored in the `robot-env/product-policy` format (`robot_env/policy.py`); randomized ones in `robot-env/stochastic-product-policy` (`robot_env/stochastic_policy.py`). Identical policies (same action distribution on every reachable state) are stored and evaluated once; the others point to them (`same_as`).
+Deterministic boundary policies are stored in the `robot-env/product-policy` format (`robot_env/policies/deterministic.py`); randomized ones in `robot-env/stochastic-product-policy` (`robot_env/policies/stochastic.py`). Identical policies (same action distribution on every reachable state) are stored and evaluated once; the others point to them (`same_as`).
 
 - **P1_minE**: P1 set: minimum expected energy (fewest expected actions among those)
 - **P1_maxE**: P1 set: maximum expected energy (fewest expected actions among those)

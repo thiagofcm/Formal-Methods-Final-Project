@@ -45,7 +45,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from robot_env import RobotMDP, State, load_config  # noqa: E402
-from robot_env.evaluation import (  # noqa: E402
+from robot_env.analysis.monte_carlo import (  # noqa: E402
     DEFAULT_EPISODES,
     DEFAULT_MAX_ACTIONS,
     EvaluationConfig,
@@ -55,8 +55,9 @@ from robot_env.evaluation import (  # noqa: E402
     write_row_csv,
 )
 from robot_env.energy_selection import select  # noqa: E402
-from robot_env.planning import DEFAULT_ACCURACY, MissionInfeasibleError, plan  # noqa: E402
-from robot_env.policy_analysis import analyze  # noqa: E402
+from robot_env.planners.p1_discounted_reachability import DEFAULT_ACCURACY, plan  # noqa: E402
+from robot_env.formal.mission import MissionInfeasibleError  # noqa: E402
+from robot_env.analysis.exact_metrics import analyze  # noqa: E402
 
 PLANNERS = ("P1", "P2", "P3", "P4")
 SELECTION = ["energy_selection", "base_policy_energy_x0", "optimal_energy_min_x0", "optimal_energy_max_x0"]
@@ -137,8 +138,8 @@ def main() -> None:
             p1.mission.require_feasible(p1.lift(start))
         p2 = None
         if {"P2", "P3"} & set(names):
-            from robot_env.planning import build_product
-            from robot_env.reachability_planning import plan_reachability_product
+            from robot_env.formal.mission import build_product
+            from robot_env.planners.p2_max_success_min_actions import plan_reachability_product
 
             if p1 is not None:
                 p2 = plan_reachability_product(p1.product, _compiled=p1._c)
@@ -149,13 +150,13 @@ def main() -> None:
             if name == "P1":
                 plans[name] = p1
             elif name == "P4":
-                from robot_env.energy_planning import plan_energy_from
+                from robot_env.planners.p4_discounted_min_energy import plan_energy_from
 
                 plans[name] = plan_energy_from(p1, start)
             elif name == "P2":
                 plans[name] = p2
             else:
-                from robot_env.reachability_energy_planning import plan_reachability_energy_from
+                from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from
 
                 plans[name] = plan_reachability_energy_from(p2, start)
     except MissionInfeasibleError as exc:

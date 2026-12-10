@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from robot_env import RobotMDP, State, load_config  # noqa: E402
-from robot_env.evaluation import (  # noqa: E402
+from robot_env.analysis.monte_carlo import (  # noqa: E402
     DEFAULT_EPISODES,
     DEFAULT_MAX_ACTIONS,
     EvaluationConfig,
@@ -58,9 +58,9 @@ from robot_env.evaluation import (  # noqa: E402
     write_csv,
     write_row_csv,
 )
-from robot_env.mission import MissionInfeasibleError, MissionMismatchError  # noqa: E402
-from robot_env.policy import ProductPolicy  # noqa: E402
-from robot_env.policy_analysis import analyze  # noqa: E402
+from robot_env.formal.mission import MissionInfeasibleError, MissionMismatchError  # noqa: E402
+from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
+from robot_env.analysis.exact_metrics import analyze  # noqa: E402
 
 DEFAULT_CONFIG = ROOT / "configs" / "four_rooms.yaml"
 
@@ -73,21 +73,21 @@ def fmt(v, digits=4) -> str:
 
 def planned_policy(args, mdp: RobotMDP, start: State):
     """Run the requested planner (and selection); returns (policy, verification dict)."""
-    from robot_env.planning import plan
+    from robot_env.planners.p1_discounted_reachability import plan
 
     if args.planner in ("P2", "P3"):
-        from robot_env.reachability_planning import plan_reachability
+        from robot_env.planners.p2_max_success_min_actions import plan_reachability
 
         p = plan_reachability(args.formula, mdp)
         p.mission.require_feasible(p.lift(start))
         if args.planner == "P3":
-            from robot_env.reachability_energy_planning import plan_reachability_energy_from
+            from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from
 
             p = plan_reachability_energy_from(p, start)
     else:
         p = plan(args.formula, mdp, args.gamma, args.accuracy)  # computed once
         if args.planner == "P4":
-            from robot_env.energy_planning import plan_energy_from  # needs SciPy
+            from robot_env.planners.p4_discounted_min_energy import plan_energy_from  # needs SciPy
 
             p = plan_energy_from(p, start)
     x0 = p.lift(start)
@@ -113,7 +113,7 @@ def main() -> None:
     ap.add_argument("--gamma", type=float, help="planning discount factor of P1/P4, 0 < gamma < 1")
     ap.add_argument("--report-gamma", type=float,
                     help="reporting discount of the evaluation, 0 < gamma <= 1 (default: the planning gamma)")
-    from robot_env.planning import DEFAULT_ACCURACY
+    from robot_env.planners.p1_discounted_reachability import DEFAULT_ACCURACY
 
     ap.add_argument("--accuracy", type=float, default=DEFAULT_ACCURACY,
                     help="value-iteration accuracy (bound on ||V - V*||)")

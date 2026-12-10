@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from robot_env import RobotMDP, load_config  # noqa: E402
-from robot_env.ltl import ltl_to_dfa  # noqa: E402
+from robot_env.formal.ltl import ltl_to_dfa  # noqa: E402
 
 EXAMPLES = [
     "F(at_B & F at_D)",

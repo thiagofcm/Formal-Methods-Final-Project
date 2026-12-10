@@ -8,7 +8,7 @@ battery, this script:
 
   (reward-based reformulation, P1 only)
   1. computes the exact metric ranges over P1's optimal policy set
-     (robot_env/policy_sets.py, analyze_p1_set, infinite horizon);
+     (robot_env/analysis/policy_sets.py, analyze_optimal_set, infinite horizon);
   2. selects the policies to evaluate later by Monte Carlo:
        P1_minE / P1_maxE   min- / max-expected-energy policies of P1's set
                            (fewest expected actions among each)
@@ -48,14 +48,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from robot_env import RobotMDP, State, load_config  # noqa: E402
-from robot_env.model import RECHARGE  # noqa: E402
-from robot_env.planning import plan  # noqa: E402
-from robot_env.policy import ProductPolicy  # noqa: E402
-from robot_env.occupancy import FLOW_TOLERANCE, solve_occupancy_lp  # noqa: E402
-from robot_env.policy_sets import (METRICS, CHECK_RTOL, RC_RTOL, _ranking, _reachable,  # noqa: E402
-                                   analyze_p1_set, chain_metrics, format_table, metric_weights,
-                                   optimal_mask_p1, prune)
-from robot_env.stochastic_policy import StochasticProductPolicy  # noqa: E402
+from robot_env.environment.model import RECHARGE  # noqa: E402
+from robot_env.planners.p1_discounted_reachability import plan  # noqa: E402
+from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
+from robot_env.solvers.occupancy import FLOW_TOLERANCE, solve_occupancy_lp  # noqa: E402
+from robot_env.analysis.policy_sets import (METRICS, CHECK_RTOL, analyze_optimal_set,  # noqa: E402
+                                            chain_metrics, format_table, metric_weights)
+from robot_env.planners.p1_discounted_reachability import optimal_set  # noqa: E402
+from robot_env.solvers.action_masks import RC_RTOL, progress_ranking, prune, reachable_states  # noqa: E402
+from robot_env.policies.stochastic import StochasticProductPolicy  # noqa: E402
 
 EPS = 0.1                       # exit probability of the randomized loop policies
 MAX_ACTIONS = 1000              # Monte Carlo action limit (truncation reported separately)
@@ -118,7 +119,7 @@ def to_stochastic(c, mission, pi: np.ndarray, name: str, info: dict) -> Stochast
 
 
 def reach_states(c, pi: np.ndarray, i0: int) -> np.ndarray:
-    return _reachable(c, pi > 0, i0)
+    return reachable_states(c, pi > 0, i0)
 
 
 def signature(c, pi: np.ndarray, i0: int) -> tuple:
@@ -197,7 +198,7 @@ def face_min_actions(c, i0: int, m: np.ndarray, weight: np.ndarray, sense: str, 
     rc = np.nan_to_num(sol.reduced_costs, nan=np.inf)
     face = prune(c, m & (rc <= RC_RTOL * max(1.0, abs(sol.objective))), i0)
     sol2 = solve_occupancy_lp(c, i0, face, w["actions"], "min")
-    pairs = _ranking(c, face & (sol2.flow > FLOW_TOLERANCE), face)
+    pairs = progress_ranking(c, face & (sol2.flow > FLOW_TOLERANCE), face)
     return pairs, float(sol.objective), float(sol2.objective)
 
 
@@ -264,7 +265,7 @@ def find_loop(c, mdp, m: np.ndarray, base: np.ndarray, i0: int, kind: str, max_a
     charger -> recharge. Loop, approach and base-route states are kept disjoint so that a
     single stationary policy realizes the family."""
     base_mask = det_pi(c, base) > 0
-    R = _reachable(c, base_mask, i0)
+    R = reachable_states(c, base_mask, i0)
     depth = _depths(c, base, i0)
     move = type(c.pair_action[0]).move
 
@@ -280,7 +281,7 @@ def find_loop(c, mdp, m: np.ndarray, base: np.ndarray, i0: int, kind: str, max_a
         if (c.terminal[e] or st.s.failed or st.s.location not in mdp.chargers or st.s.battery != mdp.capacity
                 or base[e] < 0 or not m[base[e]]):
             continue
-        Re = R | _reachable(c, base_mask, e)       # base route from x0 and the exit route from e
+        Re = R | reachable_states(c, base_mask, e)       # base route from x0 and the exit route from e
         # --- the loop at e
         loops = []
         if kind == "free":
@@ -397,8 +398,8 @@ def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: f
     mission = p1.mission
     x0 = p1.lift(State(loc, battery))
     i0 = c.index[x0]
-    sets = analyze_p1_set(p1, x0, gamma)
-    om = optimal_mask_p1(p1, x0)
+    sets = analyze_optimal_set(p1, x0, gamma)
+    om = optimal_set(p1, x0)
     masks = {"P1": om.mask}
     w = metric_weights(c, gamma)
     targets = {"P1": {"discounted": sets["P1"].ranges["discounted"].lower}}
@@ -590,8 +591,8 @@ def main() -> None:
             md += ["## Navigation behaviour", "", n["navigation"], ""]
         md += ["## Selected policies", "",
                "Deterministic boundary policies are stored in the `robot-env/product-policy` format "
-               "(`robot_env/policy.py`); randomized ones in `robot-env/stochastic-product-policy` "
-               "(`robot_env/stochastic_policy.py`). Identical policies (same action distribution on every "
+               "(`robot_env/policies/deterministic.py`); randomized ones in `robot-env/stochastic-product-policy` "
+               "(`robot_env/policies/stochastic.py`). Identical policies (same action distribution on every "
                "reachable state) are stored and evaluated once; the others point to them (`same_as`).", ""]
         for r, d in ROLE_DOC.items():
             md.append(f"- **{r}**: {d}")

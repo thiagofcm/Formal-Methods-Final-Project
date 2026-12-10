@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 
 from robot_env import FAILURE, RECHARGE, Action, RobotMDP, State, load_config
-from robot_env.automaton import TaskDFA, letter
-from robot_env.product_mdp import ProductMDP, ProductOutcome, ProductState
+from robot_env.formal.automaton import TaskDFA, letter
+from robot_env.formal.product_mdp import ProductMDP, ProductOutcome, ProductState
 
 pytest.importorskip("spot")
-from robot_env.ltl import ltl_to_dfa  # noqa: E402
+from robot_env.formal.ltl import ltl_to_dfa  # noqa: E402
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "four_rooms.yaml"
 MISSION = "F(at_B & F at_D)"

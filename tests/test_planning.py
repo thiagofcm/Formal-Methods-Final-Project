@@ -22,18 +22,10 @@ from robot_env import FAILURE, Action, EnvConfig, RobotMDP, State, load_config
 from robot_env import RECHARGE as RECHARGE_
 
 pytest.importorskip("spot")
-from robot_env.planning import (  # noqa: E402
-    MissionInfeasibleError,
-    policy_energy,
-    require_feasible,
-    build_product,
-    is_failed,
-    is_success,
-    plan,
-    plan_product,
-    value_iteration,
-)
-from robot_env.product_mdp import ProductState  # noqa: E402
+from robot_env.formal.mission import MissionInfeasibleError, build_product, is_failed, is_success  # noqa: E402
+from robot_env.planners.base import policy_energy, require_feasible  # noqa: E402
+from robot_env.planners.p1_discounted_reachability import plan, plan_product, value_iteration  # noqa: E402
+from robot_env.formal.product_mdp import ProductState  # noqa: E402
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "four_rooms.yaml"
 MISSION = "F(at_B & F at_D)"
@@ -80,7 +72,9 @@ def four_rooms():
 # --------------------------------------------------------------- hand-computed
 @pytest.mark.parametrize(
     "gamma, value, action",
-    [(0.95, 0.95**2 * 0.9, Action.move("M")), (0.5, 0.5 * 0.5, Action.move("G"))],
+    # reward-based: a success after n actions is worth gamma^(n-1)
+    # direct S-G: 1 action, success 0.5 -> 0.5; detour S-M-G: 2 actions, success 0.9 -> gamma * 0.9
+    [(0.95, 0.95 * 0.9, Action.move("M")), (0.5, 0.5, Action.move("G"))],
 )
 def test_detour_values_and_policy(detour, gamma, value, action):
     p = plan("F at_G", detour, gamma, accuracy=1e-12)
@@ -90,15 +84,15 @@ def test_detour_values_and_policy(detour, gamma, value, action):
     assert p.policy_value(x0) == pytest.approx(value, abs=1e-10)
     assert p.action(x0) == action
     q = p.q_values(x0)
-    assert q[Action.move("G")] == pytest.approx(gamma * 0.5, abs=1e-10)
-    assert q[Action.move("M")] == pytest.approx(gamma**2 * 0.9, abs=1e-10)
+    assert q[Action.move("G")] == pytest.approx(0.5, abs=1e-10)
+    assert q[Action.move("M")] == pytest.approx(gamma * 0.9, abs=1e-10)
 
 
 def test_detour_from_m(detour):
     p = plan("F at_G", detour, 0.95, accuracy=1e-12)
     x = p.lift(State("M", 9))
     assert p.action(x) == Action.move("G")
-    assert p.value(x) == pytest.approx(0.95 * 0.9, abs=1e-10)
+    assert p.value(x) == pytest.approx(0.9, abs=1e-10)  # one action, success 0.9
 
 
 # --------------------------------------------------------------- fixed states
@@ -107,7 +101,7 @@ def test_fixed_values(detour):
     prod = p.product
     q_acc = p.dfa.start({"at_G"})
     q0 = p.dfa.start({"at_S"})
-    assert p.value(ProductState(State("G", 3), q_acc)) == 1.0           # success
+    assert p.value(ProductState(State("G", 3), q_acc)) == 0.0           # success: terminal, no more reward
     assert p.value(ProductState(FAILURE, q0)) == 0.0                    # physical failure
     failed_but_accepting = ProductState(FAILURE, q_acc)
     assert prod.is_accepting(failed_but_accepting)                      # DFA accepts ...
@@ -116,7 +110,7 @@ def test_fixed_values(detour):
     for x in prod.states():
         if p.is_terminal(x):
             assert p.action(x) is None
-            assert p.value(x) == (1.0 if is_success(prod, x) else 0.0)
+            assert p.value(x) == 0.0  # every terminal state, success included
         else:
             assert p.value(x) > 0.0 and p.action(x) is not None
 
@@ -132,15 +126,16 @@ def test_trap_states_are_zero(four_rooms):
 def test_initial_success(four_rooms):
     p = plan("F at_A", four_rooms, 0.9)
     x = p.lift(State("A", 30))
-    assert is_success(p.product, x) and p.value(x) == 1.0 and p.action(x) is None
+    # trivially satisfied: no transition earns the reward (reported separately in experiments)
+    assert is_success(p.product, x) and p.value(x) == 0.0 and p.action(x) is None
 
 
 # --------------------------------------------------------------- four rooms
 def test_mission_from_full_battery(four_rooms):
-    """A-B (<= 38) then B-D (<= 50) never fails from 100: V = gamma^2."""
+    """A-B (<= 38) then B-D (<= 50) never fails from 100: two actions, V = gamma."""
     p = plan(MISSION, four_rooms, 0.95)
     x0 = p.lift(State("A", 100))
-    assert p.value(x0) == pytest.approx(0.95**2, abs=1e-7)
+    assert p.value(x0) == pytest.approx(0.95, abs=1e-7)
     assert p.action(x0) == Action.move("B")
     assert p.action(p.lift(State("B", 62))) == Action.move("D")
 
@@ -148,7 +143,7 @@ def test_mission_from_full_battery(four_rooms):
 def test_stochastic_four_rooms_mission(four_rooms):
     p = plan("F(at_B & F(at_D & F at_CH))", four_rooms, 0.95)
     x0 = p.lift(State("A", 100))
-    assert 0.0 < p.value(x0) < 0.95**3  # some risk of depletion is unavoidable
+    assert 0.0 < p.value(x0) < 0.95**2  # three actions at least; some risk of depletion is unavoidable
     assert p.policy_value(x0) == pytest.approx(p.value(x0), abs=1e-6)
 
 
@@ -169,7 +164,7 @@ def test_bellman_consistency_and_certificate(four_rooms, formula):
         assert set(q) == set(prod.actions(x))
         assert p.value(x) == pytest.approx(max(q.values()), abs=1e-9)
         assert q[p.action(x)] == max(q.values())  # greedy
-        assert 0.0 <= p.value(x) <= gamma
+        assert 0.0 <= p.value(x) <= 1.0  # E[gamma^(T-1) 1{success}]
 
 
 # --------------------------------------------------------------- interface
@@ -210,7 +205,7 @@ def test_policy_is_enabled_everywhere(four_rooms):
 def test_impossible_states_are_terminal_failures():
     p = plan("F at_G", RobotMDP(doomed_config()), 0.9)
     x0 = p.lift(State("S", 10))
-    assert p.value(x0) == pytest.approx(0.9**2 * 0.5) and p.is_feasible(x0)
+    assert p.value(x0) == pytest.approx(0.9 * 0.5) and p.is_feasible(x0)  # S-M-G: 2 actions, success 0.5
     doomed = p.lift(State("M", 1))  # M-G costs 2 > 1; going back cannot help
     assert not p.product.is_terminal(doomed)          # the product MDP itself goes on ...
     assert p.is_terminal(doomed) and p.is_impossible(doomed) and p.is_failed(doomed)

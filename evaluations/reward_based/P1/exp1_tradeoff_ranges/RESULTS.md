@@ -1,6 +1,6 @@
 # Theoretical trade-off ranges: five selected missions (P1, reward-based formulation)
 
-Exact ranges of the five metrics over P1's full set of discounted-reachability-optimal stationary (randomized) policies, infinite horizon (`robot_env/policy_sets.py`, `analyze_p1_set`). Environment `grid_onediag.yaml`, discount γ = 0.95. These are the missions of the Monte Carlo experiments (`evaluations/reward_based/P1/exp3_montecarlo/`).
+Exact ranges of the five metrics over P1's full set of discounted-reachability-optimal stationary (randomized) policies, infinite horizon (`robot_env/analysis/policy_sets.py`, `analyze_optimal_set`). Environment `grid_onediag.yaml`, discount γ = 0.95. These are the missions of the Monte Carlo experiments (`evaluations/reward_based/P1/exp3_montecarlo/`).
 
 **Formulation.** Reward R = 1 on entering the accepting set (accepting DFA state, no physical failure), 0 otherwise; every terminal state has zero continuation value. The discounted value of a policy is V^π(x₀) = E[Σ_t γ^t r_t] = E[γ^(T−1) 1{success}]: a success after n actions is worth γ^(n−1).
 

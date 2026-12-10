@@ -49,9 +49,9 @@ def main() -> None:
     args = ap.parse_args()
 
     from robot_env import RobotMDP, State, load_config
-    from robot_env.planning import plan
-    from robot_env.policy_sets import METRICS, analyze_policy_sets, format_table
-    from robot_env.reachability_planning import plan_reachability_product
+    from robot_env.planners.p1_discounted_reachability import plan
+    from robot_env.analysis.policy_sets import METRICS, analyze_policy_sets, format_table
+    from robot_env.planners.p2_max_success_min_actions import plan_reachability_product
 
     missions = [(f, l, int(b)) for f, l, b in args.mission] if args.mission else DEFAULT_MISSIONS
     mdp = RobotMDP(load_config(args.config))

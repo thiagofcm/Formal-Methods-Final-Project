@@ -22,18 +22,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from robot_env import RobotMDP, State, load_config  # noqa: E402
-from robot_env.planning import (  # noqa: E402
-    DEFAULT_ACCURACY,
-    DEFAULT_MAX_ITER,
-    MissionInfeasibleError,
-    plan,
-    policy_energy,
-    require_feasible,
-)
+from robot_env.planners.p1_discounted_reachability import DEFAULT_ACCURACY, plan  # noqa: E402
+from robot_env.planners.base import DEFAULT_MAX_ITER, policy_energy, require_feasible  # noqa: E402
+from robot_env.formal.mission import MissionInfeasibleError  # noqa: E402
 
 
 def report_p2(args, mdp: RobotMDP, start: State) -> None:
-    from robot_env.reachability_planning import plan_reachability
+    from robot_env.planners.p2_max_success_min_actions import plan_reachability
 
     p = plan_reachability(args.formula, mdp, max_iter=args.max_iter)
     x0 = p.lift(start)
@@ -74,8 +69,8 @@ def report_p2(args, mdp: RobotMDP, start: State) -> None:
 
 
 def report_p3(args, mdp: RobotMDP, start: State) -> None:
-    from robot_env.reachability_energy_planning import plan_reachability_energy_from
-    from robot_env.reachability_planning import plan_reachability
+    from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from
+    from robot_env.planners.p2_max_success_min_actions import plan_reachability
 
     p2 = plan_reachability(args.formula, mdp, max_iter=args.max_iter)
     x0 = p2.lift(start)
@@ -145,7 +140,7 @@ def main() -> None:
     try:
         require_feasible(p, x0)
         if args.planner == "P4":
-            from robot_env.energy_planning import plan_energy_from  # needs SciPy
+            from robot_env.planners.p4_discounted_min_energy import plan_energy_from  # needs SciPy
             p = plan_energy_from(p, start)
     except MissionInfeasibleError as exc:
         sys.exit(f"rejected: {exc}")

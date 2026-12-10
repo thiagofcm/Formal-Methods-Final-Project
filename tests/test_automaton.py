@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from robot_env import FAILURE, RECHARGE, Action, RobotEnv, RobotMDP, State, load_config
-from robot_env.automaton import TaskDFA, letter
-from robot_env.rollout import ScriptedPolicy, run_episode
+from robot_env.formal.automaton import TaskDFA, letter
+from robot_env.environment.rollout import ScriptedPolicy, run_episode
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "four_rooms.yaml"
 MISSION = "F(at_B & F at_D)"
@@ -78,7 +78,7 @@ def test_minimize_merges_duplicates(alphabet):
 
 # ------------------------------------------------------------- LTL translation
 try:
-    from robot_env.ltl import NotCoSafeError, is_cosafe, ltl_class, ltl_to_dfa
+    from robot_env.formal.ltl import NotCoSafeError, is_cosafe, ltl_class, ltl_to_dfa
     HAS_SPOT = True
 except ImportError:
     HAS_SPOT = False

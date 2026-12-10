@@ -8,7 +8,7 @@ Same scenario space as explore_scenarios.py (245 formulas of five families x 9
 initial locations x batteries 25/50/75/100 on --config, discount --gamma).
 Reward-based reformulation, P1 only (R = 1 on entering the accepting set,
 zero terminal values). For every feasible scenario
-robot_env.policy_sets.analyze_p1_set computes, for P1's full set of
+robot_env.analysis.policy_sets.analyze_optimal_set computes, for P1's full set of
 discounted-reachability-optimal stationary randomized policies, the ranges of
 success probability, discounted reachability, expected energy, actions and
 recharges, distinguishing attained bounds, unattained infima / suprema and
@@ -66,9 +66,9 @@ def ec_kind(ec, capacity: int) -> str:
 def run_job(job) -> list[dict]:
     family, formula, label, config, gamma, loc = job
     from robot_env import RobotMDP, State, load_config
-    from robot_env.mission import FAIL_TRAP
-    from robot_env.planning import plan
-    from robot_env.policy_sets import analyze_p1_set
+    from robot_env.formal.mission import FAIL_TRAP
+    from robot_env.planners.p1_discounted_reachability import plan
+    from robot_env.analysis.policy_sets import analyze_optimal_set
 
     mdp = RobotMDP(load_config(config))
     p1 = plan(formula, mdp, gamma)
@@ -86,7 +86,7 @@ def run_job(job) -> list[dict]:
             row["status"] = "infeasible"
         else:
             try:
-                sets = analyze_p1_set(p1, State(loc, b), gamma)
+                sets = analyze_optimal_set(p1, State(loc, b), gamma)
                 row["status"] = "comparative"
                 row["V_star"] = p1.policy_value(x0)
                 for k, s in sets.items():

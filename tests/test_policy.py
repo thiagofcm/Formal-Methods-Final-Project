@@ -8,18 +8,19 @@ import pytest
 from robot_env import RECHARGE, Action, EnvConfig, RobotMDP, State, load_config
 
 pytest.importorskip("spot")
-from robot_env.energy_planning import plan_energy_from  # noqa: E402
-from robot_env.evaluation import EvaluationConfig, evaluate  # noqa: E402
-from robot_env.mission import (  # noqa: E402
+from robot_env.planners.p4_discounted_min_energy import plan_energy_from  # noqa: E402
+from robot_env.analysis.monte_carlo import EvaluationConfig, evaluate  # noqa: E402
+from robot_env.formal.mission import (  # noqa: E402
     Mission,
     MissionMismatchError,
     env_fingerprint,
     env_from_dict,
     env_to_dict,
 )
-from robot_env.planning import plan, policy_energy  # noqa: E402
-from robot_env.policy import ProductPolicy, parse_action  # noqa: E402
-from robot_env.policy_analysis import analyze  # noqa: E402
+from robot_env.planners.p1_discounted_reachability import plan  # noqa: E402
+from robot_env.planners.base import policy_energy  # noqa: E402
+from robot_env.policies.deterministic import ProductPolicy, parse_action  # noqa: E402
+from robot_env.analysis.exact_metrics import analyze  # noqa: E402
 
 from test_planning import detour_config  # noqa: E402
 
@@ -219,7 +220,7 @@ def test_non_termination_is_not_zero_reachability():
     assert a.failure_probability == pytest.approx(0.2)
     assert a.termination_probability == pytest.approx(0.7)
     assert a.nontermination_probability == pytest.approx(0.3)
-    assert a.discounted_value == pytest.approx(0.5 * gamma**2)
+    assert a.discounted_value == pytest.approx(0.5 * gamma)  # S-X-G: 2 actions
     assert a.expected_actions is None and a.expected_energy is None  # infinite
     assert analyze(pol, State("S", 10), 1.0).discounted_value == pytest.approx(0.5)
 

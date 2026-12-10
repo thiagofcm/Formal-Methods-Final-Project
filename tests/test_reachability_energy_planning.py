@@ -9,18 +9,18 @@ import pytest
 from robot_env import RECHARGE, Action, RobotMDP, State, load_config
 
 pytest.importorskip("spot")
-from robot_env.evaluation import EvaluationConfig, evaluate  # noqa: E402
-from robot_env.mission import MissionInfeasibleError  # noqa: E402
-from robot_env.occupancy import lp_states  # noqa: E402
-from robot_env.planning import plan  # noqa: E402
-from robot_env.policy import ProductPolicy  # noqa: E402
-from robot_env.policy_analysis import analyze  # noqa: E402
-from robot_env.reachability_energy_planning import (  # noqa: E402
+from robot_env.analysis.monte_carlo import EvaluationConfig, evaluate  # noqa: E402
+from robot_env.formal.mission import MissionInfeasibleError  # noqa: E402
+from robot_env.solvers.occupancy import lp_states  # noqa: E402
+from robot_env.planners.p1_discounted_reachability import plan  # noqa: E402
+from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
+from robot_env.analysis.exact_metrics import analyze  # noqa: E402
+from robot_env.planners.p3_max_success_min_energy import (  # noqa: E402
     EnergyReachabilityPlan,
     plan_reachability_energy,
     plan_reachability_energy_from,
 )
-from robot_env.reachability_planning import plan_reachability  # noqa: E402
+from robot_env.planners.p2_max_success_min_actions import plan_reachability  # noqa: E402
 
 from test_planning import doomed_config  # noqa: E402
 from test_reachability_planning import env, loop_mdp, retry_mdp  # noqa: E402
@@ -192,7 +192,7 @@ def test_validation_map_grid_onediag():
     a = analyze(p3.as_policy(), start, 0.95)
     assert p3.action(p3.lift(start)) != Action.move("CH2")
     assert a.success_probability == pytest.approx(1.0) and a.expected_energy == pytest.approx(30.0)
-    assert a.discounted_value == pytest.approx(0.95 ** 2)
+    assert a.discounted_value == pytest.approx(0.95)  # 2 actions: gamma^1
 
 
 def test_slack_micro_flow_does_not_corrupt_extraction():

@@ -8,12 +8,12 @@ import pytest
 from robot_env import RECHARGE, Action, EnvConfig, RobotMDP, State, load_config
 
 pytest.importorskip("spot")
-from robot_env.evaluation import EvaluationConfig, evaluate  # noqa: E402
-from robot_env.mission import MissionInfeasibleError  # noqa: E402
-from robot_env.planning import _greedy_pairs, plan  # noqa: E402
-from robot_env.policy import ProductPolicy  # noqa: E402
-from robot_env.policy_analysis import analyze  # noqa: E402
-from robot_env.reachability_planning import (  # noqa: E402
+from robot_env.analysis.monte_carlo import EvaluationConfig, evaluate  # noqa: E402
+from robot_env.formal.mission import MissionInfeasibleError  # noqa: E402
+from robot_env.planners.p1_discounted_reachability import greedy_pairs, plan  # noqa: E402
+from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
+from robot_env.analysis.exact_metrics import analyze  # noqa: E402
+from robot_env.planners.p2_max_success_min_actions import (  # noqa: E402
     CERT_TOL,
     ReachabilityPlan,
     plan_reachability,
@@ -106,7 +106,7 @@ def test_naive_greedy_on_v2_can_loop_forever():
     (first maximizer) cycles CH -> A -> CH ... -> recharge -> ..., never reaching G."""
     p2 = plan_reachability("F at_G", loop_mdp())
     c = p2._c
-    greedy = _greedy_pairs(c, p2._values, 1.0)
+    greedy = greedy_pairs(c, p2._values, 1.0)
     acts = {c.states[i]: c.pair_action[greedy[i]] for i in c.decision}
     a = analyze(ProductPolicy(p2.mission, acts, name="greedy-V2"), State("CH", 10), 1.0)
     assert not a.terminates and a.success_probability == 0.0
@@ -241,4 +241,4 @@ def test_validation_map_grid_onediag():
     a1, a2 = analyze(p1.as_policy(), s, 0.95), analyze(p2.as_policy(), s, 0.95)
     assert a1.success_probability == pytest.approx(0.97) and a1.expected_actions == pytest.approx(1.0)
     assert a2.success_probability == pytest.approx(1.0) and a2.expected_actions == pytest.approx(2.0)
-    assert a1.discounted_value == pytest.approx(0.97 * 0.95) and a2.discounted_value == pytest.approx(0.95**2)
+    assert a1.discounted_value == pytest.approx(0.97) and a2.discounted_value == pytest.approx(0.95)

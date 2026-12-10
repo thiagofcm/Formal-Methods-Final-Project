@@ -97,13 +97,13 @@ def run_formula(job: tuple[str, str, str, str, float, list[str]]) -> list[dict]:
     """All batteries of one (formula, initial location); `rooms` = [location]."""
     family, formula, label, config, gamma, rooms = job
     from robot_env import RobotMDP, State, load_config
-    from robot_env.energy_planning import plan_energy_from
+    from robot_env.planners.p4_discounted_min_energy import plan_energy_from
     from robot_env.energy_selection import select_worst_case_energy
-    from robot_env.mission import FAIL_TRAP
-    from robot_env.planning import plan
-    from robot_env.policy_analysis import analyze
-    from robot_env.reachability_energy_planning import plan_reachability_energy_from
-    from robot_env.reachability_planning import plan_reachability_product
+    from robot_env.formal.mission import FAIL_TRAP
+    from robot_env.planners.p1_discounted_reachability import plan
+    from robot_env.analysis.exact_metrics import analyze
+    from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from
+    from robot_env.planners.p2_max_success_min_actions import plan_reachability_product
 
     t0 = time.perf_counter()
     mdp = RobotMDP(load_config(config))

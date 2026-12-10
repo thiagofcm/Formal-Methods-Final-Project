@@ -18,15 +18,17 @@ from robot_env import Action, EnvConfig, RobotMDP, State, load_config
 
 pytest.importorskip("spot")
 pytest.importorskip("scipy")
-from robot_env.energy_planning import (  # noqa: E402
+from robot_env.planners.p4_discounted_min_energy import (  # noqa: E402
     EnergyPlan,
     optimal_action_mask,
     plan_energy,
     plan_energy_from,
 )
-from robot_env.evaluation import EvaluationConfig, evaluate  # noqa: E402
-from robot_env.planning import MissionInfeasibleError, plan, policy_energy  # noqa: E402
-from robot_env.policy_analysis import analyze  # noqa: E402
+from robot_env.analysis.monte_carlo import EvaluationConfig, evaluate  # noqa: E402
+from robot_env.formal.mission import MissionInfeasibleError  # noqa: E402
+from robot_env.planners.p1_discounted_reachability import plan  # noqa: E402
+from robot_env.planners.base import policy_energy  # noqa: E402
+from robot_env.analysis.exact_metrics import analyze  # noqa: E402
 
 from test_planning import detour_config, doomed_config  # noqa: E402
 
@@ -65,7 +67,7 @@ def test_deterministic_tie_prefers_cheaper_route():
     x0 = p1.lift(State("S", 20))
     assert p1.q_values(x0)[Action.move("X")] == p1.q_values(x0)[Action.move("Y")]
     assert p1.action(x0) == Action.move("X") and p4.action(x0) == Action.move("Y")
-    assert p4.policy_value(x0) == p1.policy_value(x0) == pytest.approx(GAMMA**2)
+    assert p4.policy_value(x0) == p1.policy_value(x0) == pytest.approx(GAMMA)  # 2 actions: gamma^1
     assert policy_energy(p1, x0).expected_energy == 10
     assert p4.energy.expected_energy == pytest.approx(4) and p4.reference_energy.expected_energy == 10
     lp = p4.lp
@@ -78,7 +80,7 @@ def test_stochastic_tie_preserves_reachability_and_saves_energy():
     mdp = RobotMDP(tie_config(True))
     p1, p4 = both(mdp, "F at_G", State("S", 20))
     x0 = p1.lift(State("S", 20))
-    v = GAMMA**2 * 0.5
+    v = GAMMA * 0.5
     assert 0.0 < v < 1.0
     assert p1.policy_value(x0) == pytest.approx(v) and p4.policy_value(x0) == pytest.approx(v)
     assert p1.action(x0) == Action.move("X") and p4.action(x0) == Action.move("Y")

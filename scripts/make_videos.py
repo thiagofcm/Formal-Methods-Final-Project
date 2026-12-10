@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from robot_env import RobotEnv, State, load_config  # noqa: E402
-from robot_env.render.video import TrajectoryRenderer, VideoSettings  # noqa: E402
-from robot_env.rollout import RandomPolicy, ScriptedPolicy, parse_action, run_episode  # noqa: E402
+from robot_env.environment.video import TrajectoryRenderer, VideoSettings  # noqa: E402
+from robot_env.environment.rollout import RandomPolicy, ScriptedPolicy, parse_action, run_episode  # noqa: E402
 
 
 def main() -> None:
