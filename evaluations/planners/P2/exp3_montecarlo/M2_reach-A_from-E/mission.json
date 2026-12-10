@@ -1,0 +1,489 @@
+{
+ "mission_id": "M2",
+ "folder": "M2_reach-A_from-E",
+ "formula": "F at_A",
+ "initial_location": "E",
+ "initial_batteries": [
+  100
+ ],
+ "conditions": [
+  "b100"
+ ],
+ "gamma": 0.95,
+ "environment_file": "environment.yaml",
+ "environment_source": "configs/grid_onediag.yaml",
+ "environment_sha256_file": "70548718c18a2b7752d26ae4bcf62b79c17ddc00a5f0dd857998138f0294d64c",
+ "formulation": "reward-based P2: R = 1 on entering the accepting set, zero terminal values, gamma = 1 (value = success probability); the discounted metric uses the reporting gamma",
+ "monte_carlo": {
+  "max_actions": 1000,
+  "status": "completed: 1000 episodes per distinct policy, seed 0"
+ },
+ "product_mission": {
+  "formula": "F at_A",
+  "dfa": {
+   "formula": "F at_A",
+   "states": [
+    0,
+    1
+   ],
+   "initial": 0,
+   "accepting": [
+    1
+   ],
+   "alphabet": [
+    [
+     "at_A"
+    ],
+    [
+     "at_B"
+    ],
+    [
+     "at_C"
+    ],
+    [
+     "at_CH"
+    ],
+    [
+     "at_CH2"
+    ],
+    [
+     "at_D"
+    ],
+    [
+     "at_E"
+    ],
+    [
+     "at_F"
+    ],
+    [
+     "at_G"
+    ],
+    [
+     "failed"
+    ]
+   ],
+   "delta": [
+    [
+     0,
+     [
+      "at_A"
+     ],
+     1
+    ],
+    [
+     0,
+     [
+      "at_B"
+     ],
+     0
+    ],
+    [
+     0,
+     [
+      "at_C"
+     ],
+     0
+    ],
+    [
+     0,
+     [
+      "at_CH"
+     ],
+     0
+    ],
+    [
+     0,
+     [
+      "at_CH2"
+     ],
+     0
+    ],
+    [
+     0,
+     [
+      "at_D"
+     ],
+     0
+    ],
+    [
+     0,
+     [
+      "at_E"
+     ],
+     0
+    ],
+    [
+     0,
+     [
+      "at_F"
+     ],
+     0
+    ],
+    [
+     0,
+     [
+      "at_G"
+     ],
+     0
+    ],
+    [
+     0,
+     [
+      "failed"
+     ],
+     0
+    ],
+    [
+     1,
+     [
+      "at_A"
+     ],
+     1
+    ],
+    [
+     1,
+     [
+      "at_B"
+     ],
+     1
+    ],
+    [
+     1,
+     [
+      "at_C"
+     ],
+     1
+    ],
+    [
+     1,
+     [
+      "at_CH"
+     ],
+     1
+    ],
+    [
+     1,
+     [
+      "at_CH2"
+     ],
+     1
+    ],
+    [
+     1,
+     [
+      "at_D"
+     ],
+     1
+    ],
+    [
+     1,
+     [
+      "at_E"
+     ],
+     1
+    ],
+    [
+     1,
+     [
+      "at_F"
+     ],
+     1
+    ],
+    [
+     1,
+     [
+      "at_G"
+     ],
+     1
+    ],
+    [
+     1,
+     [
+      "failed"
+     ],
+     1
+    ]
+   ]
+  },
+  "dfa_sha256": "0545088b832fd73766cd867cc6f8dab5d20051575e8a707e55e019fcbca6282b",
+  "environment": {
+   "battery": {
+    "capacity": 100
+   },
+   "initial": {
+    "location": "A",
+    "battery": 100
+   },
+   "max_steps": null,
+   "rooms": {
+    "A": {
+     "pos": [
+      0.0,
+      0.0
+     ]
+    },
+    "B": {
+     "pos": [
+      0.5,
+      0.0
+     ]
+    },
+    "C": {
+     "pos": [
+      1.0,
+      0.0
+     ]
+    },
+    "D": {
+     "pos": [
+      0.0,
+      0.5
+     ]
+    },
+    "CH": {
+     "pos": [
+      0.5,
+      0.5
+     ],
+     "charger": true
+    },
+    "E": {
+     "pos": [
+      1.0,
+      0.5
+     ]
+    },
+    "F": {
+     "pos": [
+      0.0,
+      1.0
+     ]
+    },
+    "G": {
+     "pos": [
+      0.5,
+      1.0
+     ]
+    },
+    "CH2": {
+     "pos": [
+      1.0,
+      1.0
+     ],
+     "charger": true
+    }
+   },
+   "corridors": [
+    {
+     "between": [
+      "A",
+      "B"
+     ],
+     "cost": [
+      [
+       6,
+       0.5
+      ],
+      [
+       10,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "B",
+      "C"
+     ],
+     "cost": [
+      [
+       18,
+       0.5
+      ],
+      [
+       26,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "D",
+      "CH"
+     ],
+     "cost": [
+      [
+       18,
+       0.5
+      ],
+      [
+       26,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "CH",
+      "E"
+     ],
+     "cost": [
+      [
+       6,
+       0.5
+      ],
+      [
+       10,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "F",
+      "G"
+     ],
+     "cost": [
+      [
+       12,
+       0.5
+      ],
+      [
+       18,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "G",
+      "CH2"
+     ],
+     "cost": [
+      [
+       6,
+       0.5
+      ],
+      [
+       10,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "A",
+      "D"
+     ],
+     "cost": [
+      [
+       12,
+       0.5
+      ],
+      [
+       18,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "D",
+      "F"
+     ],
+     "cost": [
+      [
+       5,
+       0.8
+      ],
+      [
+       40,
+       0.2
+      ]
+     ]
+    },
+    {
+     "between": [
+      "B",
+      "CH"
+     ],
+     "cost": [
+      [
+       6,
+       0.5
+      ],
+      [
+       10,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "CH",
+      "G"
+     ],
+     "cost": [
+      [
+       18,
+       0.5
+      ],
+      [
+       26,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "C",
+      "E"
+     ],
+     "cost": [
+      [
+       12,
+       0.5
+      ],
+      [
+       18,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "E",
+      "CH2"
+     ],
+     "cost": [
+      [
+       18,
+       0.5
+      ],
+      [
+       26,
+       0.5
+      ]
+     ]
+    },
+    {
+     "between": [
+      "CH",
+      "CH2"
+     ],
+     "cost": [
+      [
+       15,
+       0.97
+      ],
+      [
+       120,
+       0.03
+      ]
+     ]
+    }
+   ]
+  },
+  "environment_sha256": "fbccb8f557110550b5442e761c3cb09f3794db9da5074e246dffecf354f9069b"
+ }
+}

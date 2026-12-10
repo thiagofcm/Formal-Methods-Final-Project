@@ -4,7 +4,9 @@
                         distribution {cost: probability}, coloured by cost class
   navigation_M4.{png,pdf}  mission M4 (F at_CH2 from (A, 100)): one sampled episode of
                         P1_minE (risky diagonal) next to one of P2_minE (safe detour),
-                        with the battery after every action
+                        with the battery after every action. Policies are read from
+                        evaluations/planners/P{1,2}/exp3_montecarlo/; the figure is
+                        skipped until P2's results exist there.
 
 Reads the configuration and the stored Monte Carlo policies only; it does not
 modify any result. Usage:
@@ -38,7 +40,7 @@ from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "configs" / "grid_onediag.yaml"
-M4 = ROOT / "evaluations/montecarlo/grid_onediag_g0.95/M4_reach-CH2_from-A/b100/policies"
+M4_POLICIES = ROOT / "evaluations" / "planners" / "{planner}" / "exp3_montecarlo" / "M4_reach-CH2_from-A" / "b100" / "policies"
 
 INK, MUTED, BG = "#282a30", "#6b6e76", "#ffffff"
 FLOOR, WALL = "#fbf8f2", "#2f2b27"
@@ -276,8 +278,14 @@ def draw_route(ax, cfg, mdp, P, hist, colour, title, note):
 def draw_navigation(cfg, mdp, out: Path):
     P = pos(cfg)
     start = State("A", 100)
-    p1 = ProductPolicy.load(M4 / "P1_minE.json", mdp=mdp)
-    p2 = ProductPolicy.load(M4 / "P2_minE.json", mdp=mdp)
+    f1 = Path(str(M4_POLICIES).format(planner="P1")) / "P1_minE.json"
+    f2 = Path(str(M4_POLICIES).format(planner="P2")) / "P2_minE.json"
+    missing = [str(f) for f in (f1, f2) if not f.exists()]
+    if missing:
+        print("skipped navigation_M4 (policies not available yet: " + ", ".join(missing) + ")")
+        return None
+    p1 = ProductPolicy.load(f1, mdp=mdp)
+    p2 = ProductPolicy.load(f2, mdp=mdp)
     s1, r1, h1 = episode(p1, mdp, start)
     s2, r2, h2 = episode(p2, mdp, start)
     fig, axes = plt.subplots(1, 2, figsize=(15, 8.4))
@@ -318,10 +326,13 @@ def main():
     cfg = load_config(CONFIG)
     mdp = RobotMDP(cfg)
     draw_map(cfg, mdp, out)
-    (s1, r1), (s2, r2) = draw_navigation(cfg, mdp, out)
-    print(f"wrote {out}/map.{{png,pdf}} and navigation_M4.{{png,pdf}}")
-    print(f"P1 seed {s1}: {r1.trajectory}  energy {r1.energy}")
-    print(f"P2 seed {s2}: {r2.trajectory}  energy {r2.energy}")
+    print(f"wrote {out}/map.{{png,pdf}}")
+    nav = draw_navigation(cfg, mdp, out)
+    if nav is not None:
+        (s1, r1), (s2, r2) = nav
+        print(f"wrote {out}/navigation_M4.{{png,pdf}}")
+        print(f"P1 seed {s1}: {r1.trajectory}  energy {r1.energy}")
+        print(f"P2 seed {s2}: {r2.trajectory}  energy {r2.energy}")
 
 
 if __name__ == "__main__":

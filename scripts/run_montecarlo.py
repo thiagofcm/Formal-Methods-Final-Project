@@ -1,7 +1,8 @@
-"""Monte Carlo evaluation of the prepared experiments (evaluations/montecarlo/...).
+"""Monte Carlo evaluation of the prepared experiments (evaluations/planners/<planner>/exp3_montecarlo/...).
 
     python scripts/run_montecarlo.py --episodes 10000                 # full run, into each bXXX/results/
     python scripts/run_montecarlo.py --episodes 500 --out /tmp/pilot  # pilot, mirrored under --out
+    python scripts/run_montecarlo.py --planner P2 --episodes 1000     # P2's experiments (default P1)
 
 Reads the experiment directory written by prepare_montecarlo.py (mission.json,
 environment.yaml, bXXX/theory/selected_policies.csv, bXXX/policies/*.json) and
@@ -149,13 +150,15 @@ def progress(done: int, total: int, t0: float, last: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", default=str(ROOT / "evaluations" / "reward_based" / "P1" / "exp3_montecarlo"))
+    ap.add_argument("--planner", choices=("P1", "P2"), default="P1")
+    ap.add_argument("--root", default=None, help="default: evaluations/planners/<planner>/exp3_montecarlo")
     ap.add_argument("--episodes", type=int, required=True)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--out", default=None, help="write results under this folder instead of the experiment tree")
     ap.add_argument("--only", nargs="*", help="experiment ids to run")
     args = ap.parse_args()
+    args.root = args.root or str(ROOT / "evaluations" / "planners" / args.planner / "exp3_montecarlo")
 
     root = Path(args.root)
     out_root = Path(args.out) if args.out else None

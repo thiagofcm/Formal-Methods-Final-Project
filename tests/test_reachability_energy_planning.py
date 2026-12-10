@@ -20,7 +20,7 @@ from robot_env.planners.p3_max_success_min_energy import (  # noqa: E402
     plan_reachability_energy,
     plan_reachability_energy_from,
 )
-from robot_env.planners.p2_max_success_min_actions import plan_reachability  # noqa: E402
+from robot_env.planners.p2_undiscounted_reachability import plan as plan_reachability  # noqa: E402
 
 from test_planning import doomed_config  # noqa: E402
 from test_reachability_planning import env, loop_mdp, retry_mdp  # noqa: E402
@@ -76,7 +76,8 @@ def test_energy_comes_before_action_count():
     p2 = plan_reachability("F at_G", mdp)
     p3 = plan_reachability_energy_from(p2, State("S", 10))
     x0 = p3.lift(State("S", 10))
-    assert p2.action(x0) == Action.move("M") and p2.expected_actions(x0) == pytest.approx(2.0)
+    assert p2.action(x0) == Action.move("M")
+    assert analyze(p2.as_policy(), State("S", 10), 1.0).expected_actions == pytest.approx(2.0)
     assert p3.action(x0) == Action.move("X")
     a2, a3 = analyze(p2.as_policy(), State("S", 10), 1.0), analyze(p3.as_policy(), State("S", 10), 1.0)
     assert (a2.expected_energy, a3.expected_energy) == (pytest.approx(8.0), pytest.approx(3.0))

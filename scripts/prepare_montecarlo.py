@@ -1,22 +1,37 @@
 """Prepare the Monte Carlo experiments: select, extract, verify and save policies.
 
-    python scripts/prepare_montecarlo.py                 # writes evaluations/montecarlo/grid_onediag_g0.95
+    python scripts/prepare_montecarlo.py                 # writes evaluations/planners/P1/exp3_montecarlo
+    python scripts/prepare_montecarlo.py --planner P2    # writes evaluations/planners/P2/exp3_montecarlo
     python scripts/prepare_montecarlo.py --out DIR
 
 No simulation is run. For each mission (formula, initial location) and initial
-battery, this script:
+battery, this script (reward-based formulation, one planner per run):
 
-  (reward-based reformulation, P1 only)
-  1. computes the exact metric ranges over P1's optimal policy set
+  1. computes the exact metric ranges over the planner's optimal policy set
      (robot_env/analysis/policy_sets.py, analyze_optimal_set, infinite horizon);
   2. selects the policies to evaluate later by Monte Carlo:
        P1_minE / P1_maxE   min- / max-expected-energy policies of P1's set
                            (fewest expected actions among each)
+       P2_minE             min-expected-energy policy of P2's set (fewest
+                           expected actions among those)
+       P2_cycle            P2_minE diverted into a repeatable energy-consuming
+                           charger cycle, left with probability EPS = 0.1 per
+                           visit (terminates almost surely). When no such policy
+                           is built, the reason is recorded (cycle_status.csv):
+                           none_theoretical     P2's set has no energy-consuming
+                                                end component, so no policy of
+                                                the set can exploit a cycle;
+                           construction_failed  such an end component exists but
+                                                find_loop's construction (full
+                                                charger -> neighbour -> charger ->
+                                                recharge, entered from the base
+                                                route) finds none;
   3. verifies every policy's membership in each set in two independent ways:
        mask  - on the states it reaches it uses only the set's (pruned) optimal
                actions and terminates with probability 1;
        value - its exact metrics attain the set's defining optimal values
-               (P1: D = V*, and the selected boundary energy and actions);
+               (P1: D = V*; P2: success = V2; and the selected boundary
+               energy and actions);
   4. computes each policy's exact metrics and the exact probability that an
      episode needs more than --max-actions actions (truncation in Monte Carlo);
   5. merges identical policies (same action distribution on every state they
@@ -49,18 +64,18 @@ sys.path.insert(0, str(ROOT))
 
 from robot_env import RobotMDP, State, load_config  # noqa: E402
 from robot_env.environment.model import RECHARGE  # noqa: E402
-from robot_env.planners.p1_discounted_reachability import plan  # noqa: E402
+from robot_env.planners import p1_discounted_reachability, p2_undiscounted_reachability  # noqa: E402
 from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
 from robot_env.solvers.occupancy import FLOW_TOLERANCE, solve_occupancy_lp  # noqa: E402
 from robot_env.analysis.policy_sets import (METRICS, CHECK_RTOL, analyze_optimal_set,  # noqa: E402
                                             chain_metrics, format_table, metric_weights)
-from robot_env.planners.p1_discounted_reachability import optimal_set  # noqa: E402
 from robot_env.solvers.action_masks import RC_RTOL, progress_ranking, prune, reachable_states  # noqa: E402
 from robot_env.policies.stochastic import StochasticProductPolicy  # noqa: E402
 
 EPS = 0.1                       # exit probability of the randomized loop policies
 MAX_ACTIONS = 1000              # Monte Carlo action limit (truncation reported separately)
-SETS = ("P1",)   # reward-based reformulation: P1 only
+SETS = ("P1",)   # the planner of this run (set by configure from --planner)
+PLANNER = "P1"
 
 # id, folder, formula, initial location, batteries, purpose
 MISSIONS = [
@@ -71,11 +86,33 @@ MISSIONS = [
     ("M5", "M5_A-then-CH_from-CH2", "F(at_A & F at_CH)", "CH2", (25,)),
 ]
 
-ROLE_DOC = {
-    "P1_minE": "P1 set: minimum expected energy (fewest expected actions among those)",
-    "P1_maxE": "P1 set: maximum expected energy (fewest expected actions among those)",
+ROLE_DOCS = {
+    "P1": {"P1_minE": "P1 set: minimum expected energy (fewest expected actions among those)",
+           "P1_maxE": "P1 set: maximum expected energy (fewest expected actions among those)"},
+    "P2": {"P2_minE": "P2 set: minimum expected energy (fewest expected actions among those)",
+           "P2_cycle": f"P2 set: P2_minE diverted into an energy-consuming charger cycle, left w.p. eps = {EPS} per "
+                       "visit (terminates almost surely; a representative of the unbounded part of the set, not "
+                       "a bound)"},
 }
+ROLE_DOC = ROLE_DOCS["P1"]
 ROLES = tuple(ROLE_DOC)
+PLANNER_MODULE = {"P1": p1_discounted_reachability, "P2": p2_undiscounted_reachability}
+FORMULATION = {"P1": "reward-based P1: R = 1 on entering the accepting set, zero terminal values",
+               "P2": "reward-based P2: R = 1 on entering the accepting set, zero terminal values, gamma = 1 "
+                     "(value = success probability); the discounted metric uses the reporting gamma"}
+CYCLE_STATUS_DOC = {
+    "constructed": "an energy-consuming end component exists and the cycle policy was built",
+    "none_theoretical": "P2's set has no energy-consuming end component: no policy of the set can exploit a cycle",
+    "construction_failed": "an energy-consuming end component exists, but the current construction (full charger -> "
+                           "neighbour -> charger -> recharge, entered from the P2_minE route) finds none",
+}
+
+
+def configure(planner: str) -> None:
+    global PLANNER, SETS, ROLE_DOC, ROLES
+    PLANNER, SETS = planner, (planner,)
+    ROLE_DOC = ROLE_DOCS[planner]
+    ROLES = tuple(ROLE_DOC)
 
 
 # ------------------------------------------------------------------ helpers
@@ -391,23 +428,8 @@ def loop_pi(c, base: np.ndarray, loop: Loop, eps: float) -> np.ndarray:
     return pi
 
 
-# ------------------------------------------------------------------ one condition
-def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: float, folder: Path,
-                      max_actions: int) -> dict:
-    c = p1._c
-    mission = p1.mission
-    x0 = p1.lift(State(loc, battery))
-    i0 = c.index[x0]
-    sets = analyze_optimal_set(p1, x0, gamma)
-    om = optimal_set(p1, x0)
-    masks = {"P1": om.mask}
-    w = metric_weights(c, gamma)
-    targets = {"P1": {"discounted": sets["P1"].ranges["discounted"].lower}}
-    cond = f"b{battery:03d}"
-    cdir = folder / cond
-    for sub in ("theory", "policies", "results", "plots"):
-        (cdir / sub).mkdir(parents=True, exist_ok=True)
-
+# ------------------------------------------------------------------ selections
+def select_p1(c, om, i0: int, w: dict, sets, mission_id: str, cond: str):
     # boundary policies; ties inside a boundary are broken by minimum expected actions:
     #   P1_minE := fewest actions among P1's min-energy policies
     #   P1_maxE := fewest actions among P1's max-energy policies
@@ -433,6 +455,61 @@ def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: f
         s, pairs = det[role]
         cands.append({"role": role, "set": s, "family": role, "eps": None, "pi": det_pi(c, pairs),
                       "pairs": pairs, "loop": None})
+
+    return cands, expect, notes, loops, None
+
+
+def select_p2(c, mdp, om, i0: int, w: dict, sets, mission_id: str, cond: str):
+    # P2_minE := fewest actions among P2's min-energy policies (deterministic boundary)
+    # P2_cycle := P2_minE diverted into an energy-consuming charger cycle, left w.p. EPS per visit
+    R = sets["P2"].ranges
+    notes: dict[str, str] = {}
+    p2min, e_min, a_min = face_min_actions(c, i0, om.mask, c.pair_energy, "min", w)
+    if not abs(e_min - R["energy"].lower) <= CHECK_RTOL * max(1.0, e_min):
+        raise RuntimeError(f"{mission_id} {cond}: P2 min-energy LP {e_min} != range {R['energy'].lower}")
+    expect = {"P2_minE": {"energy": e_min, "actions": a_min}}
+    cands: list[dict] = [{"role": "P2_minE", "set": "P2", "family": "P2_minE", "eps": None,
+                          "pi": det_pi(c, p2min), "pairs": p2min, "loop": None}]
+    energy_ecs = [ec for ec in sets["P2"].end_components if ec.positive_energy]
+    loop = find_loop(c, mdp, om.mask, p2min, i0, "energy") if energy_ecs else None
+    status = "constructed" if loop is not None else ("construction_failed" if energy_ecs else "none_theoretical")
+    cycle = {"role": "P2_cycle", "status": status, "description": CYCLE_STATUS_DOC[status],
+             "end_components": len(sets["P2"].end_components), "energy_end_components": len(energy_ecs),
+             "energy_unbounded": R["energy"].unbounded, "eps": EPS}
+    loops: dict = {}
+    if loop is not None:
+        loops["P2_cycle"] = loop
+        cycle.update({"charger_state": str(c.states[loop.e]), "cycle_energy": loop.cycle_energy,
+                      "construction": loop.describe(c)})
+        cands.append({"role": "P2_cycle", "set": "P2", "family": "P2_cycle", "eps": EPS,
+                      "pi": loop_pi(c, p2min, loop, EPS), "pairs": None, "loop": loop})
+    else:
+        print(f"  {mission_id} {cond}: no P2_cycle ({status}: {CYCLE_STATUS_DOC[status]})")
+    return cands, expect, notes, loops, cycle
+
+
+# ------------------------------------------------------------------ one condition
+def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: float, folder: Path,
+                      max_actions: int) -> dict:
+    c = p1._c
+    mission = p1.mission
+    x0 = p1.lift(State(loc, battery))
+    i0 = c.index[x0]
+    sets = analyze_optimal_set(p1, x0, gamma)
+    om = PLANNER_MODULE[PLANNER].optimal_set(p1, x0)
+    masks = {PLANNER: om.mask}
+    w = metric_weights(c, gamma)
+    targets = ({"P1": {"discounted": sets["P1"].ranges["discounted"].lower}} if PLANNER == "P1" else
+               {"P2": {"success": sets["P2"].ranges["success"].lower}})
+    cond = f"b{battery:03d}"
+    cdir = folder / cond
+    for sub in ("theory", "policies", "results", "plots"):
+        (cdir / sub).mkdir(parents=True, exist_ok=True)
+
+    if PLANNER == "P1":
+        cands, expect, notes, loops, cycle = select_p1(c, om, i0, w, sets, mission_id, cond)
+    else:
+        cands, expect, notes, loops, cycle = select_p2(c, mdp, om, i0, w, sets, mission_id, cond)
 
     # metrics, membership, dedup
     seen: dict[tuple, str] = {}
@@ -484,6 +561,9 @@ def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: f
                 to_stochastic(c, mission, pi, exp_id, info).save(path)
     for r in rows:   # aliases point to the evaluated experiment id
         r["aliases"] = ", ".join(x["role"] for x in rows if x["same_as"] == r["role"])
+    by = {r["role"]: r for r in rows}
+    if "P2_cycle" in by and not by["P2_cycle"]["energy"] > by["P2_minE"]["energy"] + CHECK_RTOL:
+        raise RuntimeError(f"{mission_id} {cond}: P2_cycle does not consume more energy than P2_minE")
 
     # route descriptions of deterministic policies
     route_md = []
@@ -521,7 +601,10 @@ def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: f
                                   "experiment id / evaluation run). Empty until Monte Carlo is run.\n"),
                       ("plots", "Plots for this condition go here. Empty until Monte Carlo is run.\n")):
         (cdir / sub / "README.md").write_text(f"# {mission_id} {cond}: {sub}\n\n{text}")
-    return {"condition": cond, "x0": str(x0), "sets": sets, "rows": rows, "table": table, "routes": route_md}
+    if cycle is not None:
+        (cdir / "theory" / "cycle_status.json").write_text(json.dumps(cycle, indent=1) + "\n")
+    return {"condition": cond, "x0": str(x0), "sets": sets, "rows": rows, "table": table, "routes": route_md,
+            "cycle": cycle}
 
 
 # ------------------------------------------------------------------ markdown
@@ -547,13 +630,18 @@ def policy_table(rows, max_actions) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--planner", choices=tuple(PLANNER_MODULE), default="P1")
     ap.add_argument("--config", default=str(ROOT / "configs" / "grid_onediag.yaml"))
-    ap.add_argument("--gamma", type=float, default=0.95)
+    ap.add_argument("--gamma", type=float, default=0.95, help="discount (P1) / reporting discount (P2)")
     ap.add_argument("--max-actions", type=int, default=MAX_ACTIONS)
     ap.add_argument("--notes", default=None,
                     help="hand-written mission explanations (JSON; default <out>/notes.json if present)")
-    ap.add_argument("--out", default=str(ROOT / "evaluations" / "reward_based" / "P1" / "exp3_montecarlo"))
+    ap.add_argument("--out", default=None, help="default: evaluations/planners/<planner>/exp3_montecarlo")
     args = ap.parse_args()
+    configure(args.planner)
+    args.out = args.out or str(ROOT / "evaluations" / "planners" / PLANNER / "exp3_montecarlo")
+    disc = (f"discount γ = {args.gamma}" if PLANNER == "P1" else
+            f"undiscounted (γ = 1); discounted metric reported at γ = {args.gamma}")
 
     cfg_path = Path(args.config)
     mdp = RobotMDP(load_config(cfg_path))
@@ -561,13 +649,14 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     notes_path = Path(args.notes) if args.notes else out / "notes.json"
     notes = json.loads(notes_path.read_text()) if notes_path.exists() else {}
-    all_rows, overview = [], []
+    all_rows, overview, cycles = [], [], []
 
     for mid, fname, formula, loc, batteries in MISSIONS:
         folder = out / fname
         folder.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(cfg_path, folder / "environment.yaml")
-        p1 = plan(formula, mdp, args.gamma)
+        p1 = (PLANNER_MODULE["P1"].plan(formula, mdp, args.gamma) if PLANNER == "P1"
+              else PLANNER_MODULE["P2"].plan(formula, mdp))
         conds = [prepare_condition(mdp, p1, mid, loc, b, args.gamma, folder, args.max_actions)
                  for b in batteries]
         spec = {"mission_id": mid, "folder": fname, "formula": formula, "initial_location": loc,
@@ -575,15 +664,14 @@ def main() -> None:
                 "gamma": args.gamma, "environment_file": "environment.yaml",
                 "environment_source": str(cfg_path.relative_to(ROOT)) if cfg_path.is_relative_to(ROOT)
                 else str(cfg_path), "environment_sha256_file": sha256(cfg_path),
-                "formulation": "reward-based P1: R = 1 on entering the accepting set, zero terminal values",
+                "formulation": FORMULATION[PLANNER],
                 "monte_carlo": {"max_actions": args.max_actions, "status": "not run"},
                 "product_mission": p1.mission.to_dict()}
         (folder / "mission.json").write_text(json.dumps(spec, indent=1) + "\n")
 
         n = notes.get(mid, {})
         md = [f"# {mid}: `{formula}` from {loc}", "",
-              f"Environment: `environment.yaml` (copy of `{spec['environment_source']}`), discount γ = "
-              f"{args.gamma}. Initial batteries: {', '.join(map(str, batteries))} "
+              f"Environment: `environment.yaml` (copy of `{spec['environment_source']}`), {disc}. Initial batteries: {', '.join(map(str, batteries))} "
               f"(folders {', '.join(cd['condition'] for cd in conds)}). Monte Carlo: not run yet.", ""]
         if n.get("purpose"):
             md += ["## Purpose", "", n["purpose"], ""]
@@ -604,15 +692,24 @@ def main() -> None:
             if n.get(cd["condition"]):
                 md += [n[cd["condition"]], ""]
             md += ["### Optimal policy-set ranges (exact)", "", metric_table(cd["sets"]), "",
-                   "### Selected policies (exact metrics)", "", policy_table(cd["rows"], args.max_actions), "",
-                   "### Routes", ""] + cd["routes"]
+                   "### Selected policies (exact metrics)", "", policy_table(cd["rows"], args.max_actions), ""]
+            if cd["cycle"] is not None:
+                cy = cd["cycle"]
+                md += [f"**P2_cycle: {cy['status']}.** {cy['description'][0].upper() + cy['description'][1:]} "
+                       f"({cy['energy_end_components']} energy-consuming end component(s) of "
+                       f"{cy['end_components']} in P2's set).", ""]
+                cycles.append({"mission": mid, "condition": cd["condition"], "initial_state": cd["x0"],
+                               **{k: v for k, v in cy.items() if k != "description"},
+                               "description": cy["description"]})
+            md += ["### Routes", ""] + cd["routes"]
             evaluated = [r for r in cd["rows"] if r["evaluate"]]
             overview.append((mid, formula, loc, cd["condition"], len(cd["rows"]), len(evaluated), fname))
             all_rows += cd["rows"]
         md += ["## Layout", "", "```",
                "mission.json        mission, initial conditions, discount, environment hash, product DFA",
                "environment.yaml    environment configuration used",
-               "bXXX/theory/        ranges.md/.csv (P1 ranges), selected_policies.csv, routes.md",
+               f"bXXX/theory/        ranges.md/.csv ({PLANNER} ranges), selected_policies.csv, routes.md"
+               + (", cycle_status.json" if PLANNER == "P2" else ""),
                "bXXX/policies/      saved policies (one JSON per evaluated policy)",
                "bXXX/results/       Monte Carlo results (empty)",
                "bXXX/plots/         plots (empty)", "```", ""]
@@ -624,11 +721,18 @@ def main() -> None:
         wr.writeheader()
         wr.writerows(all_rows)
     ev = [r for r in all_rows if r["evaluate"]]
-    top = [f"# Monte Carlo experiments (P1, reward-based formulation): {cfg_path.name}, γ = {args.gamma}", "",
+    if cycles:
+        keys = list(dict.fromkeys(k for r in cycles for k in r))
+        with open(out / "cycle_status.csv", "w", newline="") as fh:
+            wr = csv.DictWriter(fh, fieldnames=keys)
+            wr.writeheader()
+            wr.writerows(cycles)
+    head_g = f"γ = {args.gamma}" if PLANNER == "P1" else f"γ = 1 (discounted metric at γ = {args.gamma})"
+    top = [f"# Monte Carlo experiments ({PLANNER}, reward-based formulation): {cfg_path.name}, {head_g}", "",
            "Prepared (policies selected, extracted and verified); **Monte Carlo not run yet**.",
            f"Action limit {args.max_actions}. Reward R = 1 on entering the accepting set (accepting DFA state, no "
            "physical failure), zero terminal values: discounted return γ^(n−1) for a success after n actions.", "",
-           "Experiment id = `<mission>-<condition>-<policy>`, e.g. `M1-b100-P1_maxE`. "
+           f"Experiment id = `<mission>-<condition>-<policy>`, e.g. `M1-b100-{ROLES[-1]}`. "
            "`experiments.csv` lists every selected policy role with its exact metrics, set memberships, "
            "truncation probability and the experiment it is evaluated in (`same_as` for duplicates).", "",
            "| Mission | Formula | Start | Condition | Selected roles | Distinct policies to evaluate | Folder |",
@@ -644,7 +748,11 @@ def main() -> None:
     for a, _, _, d, _, _, _ in overview:
         cells = []
         for ro in roles:
-            r = by[(a, d, ro)]
+            r = by.get((a, d, ro))
+            if r is None:
+                cy = next(x for x in cycles if x["mission"] == a and x["condition"] == d)
+                cells.append(f"none ({cy['status']})")
+                continue
             cells.append(f"{_f(r['energy'])} / {_f(r['actions'])} ({'run' if r['evaluate'] else '= ' + r['same_as']})")
         top.append(f"| {a}-{d} | " + " | ".join(cells) + " |")
     top += ["",
@@ -653,6 +761,15 @@ def main() -> None:
             "of the set's pruned mask on the states it reaches, terminating with probability 1) and by its "
             "exact values (it attains the set's defining optimal values). `members_of` lists every set the "
             "policy belongs to.", ""]
+    if cycles:
+        top += ["## P2_cycle availability", "",
+                "`cycle_status.csv` records, per condition, whether P2_cycle was built, distinguishing the two "
+                "reasons it may be missing:", ""]
+        top += [f"- `{k}`: {v}." for k, v in CYCLE_STATUS_DOC.items()]
+        top += ["", "| Mission | Condition | Status | Energy-consuming end components | Cycle |", "|---|---|---|---|---|"]
+        top += [f"| {x['mission']} | {x['condition']} | {x['status']} | {x['energy_end_components']} | "
+                f"{x.get('construction', '–')} |" for x in cycles]
+        top += [""]
     (out / "README.md").write_text("\n".join(top))
     print(f"wrote {out}: {len(MISSIONS)} missions, {len(overview)} conditions, {len(all_rows)} roles, "
           f"{len(ev)} distinct policies")

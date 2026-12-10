@@ -1,4 +1,4 @@
-"""P2: maximum undiscounted reachability, then fewest expected actions."""
+"""P2: undiscounted reachability (reward-based, gamma = 1): maximum success probability only."""
 
 from pathlib import Path
 
@@ -13,12 +13,15 @@ from robot_env.formal.mission import MissionInfeasibleError  # noqa: E402
 from robot_env.planners.p1_discounted_reachability import greedy_pairs, plan  # noqa: E402
 from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
 from robot_env.analysis.exact_metrics import analyze  # noqa: E402
-from robot_env.planners.p2_max_success_min_actions import (  # noqa: E402
+from robot_env.analysis.policy_sets import analyze_optimal_set  # noqa: E402
+from robot_env.solvers.occupancy import solve_occupancy_lp, success_coefficients  # noqa: E402
+from robot_env.planners.p2_undiscounted_reachability import (  # noqa: E402
     CERT_TOL,
     ReachabilityPlan,
-    plan_reachability,
-    plan_reachability_product,
+    a2_mask,
 )
+from robot_env.planners.p2_undiscounted_reachability import plan as plan_reachability  # noqa: E402
+from robot_env.planners.p2_undiscounted_reachability import plan_product as plan_reachability_product  # noqa: E402
 
 from test_planning import doomed_config  # noqa: E402
 
@@ -74,7 +77,7 @@ def test_risky_shortcut_vs_safe_route():
     assert p1.action(x0) == Action.move("G")
     # P2: the safe route, success probability 1, two actions
     assert p2.action(x0) == Action.move("M") and p2.value(x0) == pytest.approx(1.0)
-    assert p2.expected_actions(x0) == pytest.approx(2.0)
+    assert analyze(p2.as_policy(), x0_state, 1.0).expected_actions == pytest.approx(2.0)
     a1, a2 = (analyze(p.as_policy(), x0_state, 1.0) for p in (p1, p2))
     assert a1.success_probability == pytest.approx(0.97) and a2.success_probability == pytest.approx(1.0)
     # P1 switches to the safe route only when gamma > .97
@@ -89,20 +92,28 @@ def test_probability_comes_before_speed():
             assert p2.action(x) == Action.move("M"), x
 
 
-def test_equal_probability_prefers_fewer_actions():
-    """Both routes succeed surely; the 3-action route comes first in action order
-    (S's neighbors: X before M), so only the secondary objective rules it out."""
+def test_equal_probability_routes_are_both_optimal():
+    """Both routes succeed surely: P2 has no secondary objective, so both first moves are
+    reachability-optimal (A2). The optimal set also contains every detour that keeps enough
+    battery to finish surely (S -> X -> S -> ...): expected actions range from 2 to 10 (the
+    battery, no reachable charger). The planner's own policy is one certified member."""
     mdp = env({"S": {}, "X": {}, "Y": {}, "M": {}, "G": {}, "CH": {"charger": True}},
               [("S", "X", {1: 1.0}), ("X", "Y", {1: 1.0}), ("Y", "G", {1: 1.0}),
                ("S", "M", {1: 1.0}), ("M", "G", {1: 1.0})])
     p2 = plan_reachability("F at_G", mdp)
     x0 = p2.lift(State("S", 10))
     assert mdp.actions(State("S", 10))[0] == Action.move("X")
-    assert p2.action(x0) == Action.move("M") and p2.expected_actions(x0) == pytest.approx(2.0)
+    a2, _ = a2_mask(p2)
+    c = p2._c
+    optimal = {str(c.pair_action[k]) for k in c.pairs_of(c.index[x0]) if a2[k]}
+    assert {"move(X)", "move(M)"} <= optimal
+    assert p2.value(x0) == pytest.approx(1.0) and p2.action(x0) in (Action.move("X"), Action.move("M"))
+    (s,) = analyze_optimal_set(p2, State("S", 10), 0.95).values()
+    assert (s.ranges["actions"].lower, s.ranges["actions"].upper) == pytest.approx((2.0, 10.0))
 
 
 def test_naive_greedy_on_v2_can_loop_forever():
-    """Why the secondary objective (or a ranking) is needed: a greedy argmax over V2
+    """Why a ranking extraction is needed: a greedy argmax over V2
     (first maximizer) cycles CH -> A -> CH ... -> recharge -> ..., never reaching G."""
     p2 = plan_reachability("F at_G", loop_mdp())
     c = p2._c
@@ -122,7 +133,8 @@ def test_no_unnecessary_recharge():
     # (CH, 1) -> A would leave (A, 0), from which G is unreachable: recharging is needed
     for b in (0, 1):
         x = p2.lift(State("CH", b))
-        assert p2.action(x) == RECHARGE and p2.expected_actions(x) == pytest.approx(3.0)
+        assert p2.action(x) == RECHARGE
+        assert analyze(p2.as_policy(), State("CH", b), 1.0).expected_actions == pytest.approx(3.0)
     assert p2.action(p2.lift(State("A", 9))) == Action.move("G")
     a = analyze(p2.as_policy(), State("CH", 10), 1.0)
     assert a.expected_recharges == 0.0
@@ -149,7 +161,6 @@ def test_retry_loop_with_fractional_probability():
     assert p2.action(x0) == Action.move("X")  # recharging at full battery is value-preserving, not chosen
     assert p2.action(p2.lift(State("X", 1))) == Action.move("CH")
     assert p2.action(p2.lift(State("CH", 0))) == RECHARGE
-    assert p2.expected_actions(x0) == pytest.approx(3.0)
     a = analyze(p2.as_policy(), State("CH", 10), 0.9)
     assert a.terminates and a.success_probability == pytest.approx(2 / 3)
     assert a.expected_actions == pytest.approx(3.0)
@@ -162,7 +173,7 @@ def test_certificate_gives_exact_values_for_any_accuracy(accuracy):
     p2 = plan_reachability("F at_G", retry_mdp(), accuracy=accuracy)
     assert p2.certificate.certified and p2.certificate.max_bellman_violation <= CERT_TOL
     assert p2.value(p2.lift(State("CH", 10))) == pytest.approx(2 / 3, abs=1e-12)
-    assert p2.expected_actions(p2.lift(State("CH", 10))) == pytest.approx(3.0)
+    assert analyze(p2.as_policy(), State("CH", 10), 1.0).success_probability == pytest.approx(2 / 3, abs=1e-12)
     if accuracy == 0.3:  # stopped far from V2: the first certificate fails, VI restarts
         assert p2.certificate.rounds >= 2
 
@@ -190,7 +201,6 @@ def test_global_guarantees_four_rooms(formula):
             a = analyze(pol, x0, 1.0)
             assert a.terminates
             assert a.success_probability == pytest.approx(p2.value(x0), abs=1e-9)
-            assert a.expected_actions == pytest.approx(p2.expected_actions(x0), rel=1e-9)
             # P2 maximizes the success probability: P1's policy can never do better
             assert analyze(p1.as_policy(), x0, 1.0).success_probability <= p2.value(x0) + 1e-9
 
@@ -201,7 +211,7 @@ def test_verification_report():
     v = p2.verification(x0)
     assert v["planner"] == "P2" and v["certified_optimal"] and v["terminates_everywhere"]
     assert v["max_success_probability_x0"] == pytest.approx(2 / 3)
-    assert v["expected_actions_x0"] == pytest.approx(3.0)
+    assert v["objective"].startswith("undiscounted reachability")
     assert v["max_included_deficit"] <= 1e-10 and v["min_excluded_gap"] > 1e-10
     assert v["states_with_alternatives"] > 0  # e.g. recharging at full battery
 
@@ -242,3 +252,17 @@ def test_validation_map_grid_onediag():
     assert a1.success_probability == pytest.approx(0.97) and a1.expected_actions == pytest.approx(1.0)
     assert a2.success_probability == pytest.approx(1.0) and a2.expected_actions == pytest.approx(2.0)
     assert a1.discounted_value == pytest.approx(0.97) and a2.discounted_value == pytest.approx(0.95)
+
+
+@pytest.mark.parametrize("formula,starts", [("F at_CH2", [("CH", 100), ("A", 75), ("B", 25)]),
+                                            ("F(at_A & F at_CH)", [("CH2", 25), ("E", 50)])])
+def test_v2_matches_independent_occupancy_lp(formula, starts):
+    """Independent check (no value iteration): max P(success) over the occupancy measures
+    of all terminating policies from x0 (every action allowed) equals the certified V2(x0)."""
+    mdp = RobotMDP(load_config(ROOT / "configs" / "grid_onediag.yaml"))
+    p2 = plan_reachability(formula, mdp)
+    c = p2._c
+    for loc, b in starts:
+        i0 = c.index[p2.lift(State(loc, b))]
+        lp = solve_occupancy_lp(c, i0, np.ones(c.num_pairs, dtype=bool), success_coefficients(c), "max")
+        assert lp.objective == pytest.approx(p2._values[i0], abs=1e-9)

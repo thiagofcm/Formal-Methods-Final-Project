@@ -76,7 +76,7 @@ def planned_policy(args, mdp: RobotMDP, start: State):
     from robot_env.planners.p1_discounted_reachability import plan
 
     if args.planner in ("P2", "P3"):
-        from robot_env.planners.p2_max_success_min_actions import plan_reachability
+        from robot_env.planners.p2_undiscounted_reachability import plan as plan_reachability
 
         p = plan_reachability(args.formula, mdp)
         p.mission.require_feasible(p.lift(start))

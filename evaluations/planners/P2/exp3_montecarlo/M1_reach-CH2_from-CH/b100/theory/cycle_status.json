@@ -1,0 +1,12 @@
+{
+ "role": "P2_cycle",
+ "status": "constructed",
+ "description": "an energy-consuming end component exists and the cycle policy was built",
+ "end_components": 1,
+ "energy_end_components": 1,
+ "energy_unbounded": true,
+ "eps": 0.1,
+ "charger_state": "<(CH, 100), q0>",
+ "cycle_energy": 16.0,
+ "construction": "at <(CH, 100), q0> take move(B) w.p. 1-eps, then move(CH) / recharge back to CH (expected cycle energy 16), else follow the base policy"
+}

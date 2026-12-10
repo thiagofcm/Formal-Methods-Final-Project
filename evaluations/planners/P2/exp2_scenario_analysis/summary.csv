@@ -1,0 +1,32 @@
+id,finding,description,count,denominator,percent,min,median,p90,max,mean
+status_comparative,Status: comparative,the mission is neither satisfied nor violated at the start and success is reachable,8193,8820,92.89,,,,,
+status_initially_satisfied,Status: initially_satisfied,the initial state already satisfies the mission (trivially satisfied; reported separately),324,8820,3.67,,,,,
+status_initially_violated,Status: initially_violated,"the initial state already violates it (DFA trap, e.g. !at_X U ... from X)",288,8820,3.27,,,,,
+status_infeasible,Status: infeasible,success is unreachable from the initial state,15,8820,0.17,,,,,
+status_error,Status: error,a consistency check failed,0,8820,0.0,,,,,
+certified,Certified (P2 mask separated),no near-optimal action could have been misclassified (see certification),8193,8193,100.0,,,,,
+v2_lp_check,V2 = independent max-success LP,the certified V2(x0) equals the maximum success over the occupancy measures of all terminating policies (|gap| <= 1e-9),8193,8193,100.0,,,,,
+p2_energy_variable,Energy varies within P2's set,P2's optimal set contains policies with different expected energy,7937,8193,96.88,,,,,
+p2_energy_unbounded,Energy unbounded,P2's set contains policies with arbitrarily large expected energy,7858,8193,95.91,,,,,
+p2_energy_variable_bounded,"Energy varies, bounded",P2's expected energy varies but has a finite maximum,79,8193,0.96,,,,,
+p2_energy_spread_material,Material energy spread,"P2's energy is unbounded, or its max - min >= 1 unit and >= 2% of the max",7937,8193,96.88,,,,,
+p2_actions_variable,Actions vary,P2's expected actions are not fixed,7945,8193,96.97,,,,,
+p2_actions_unbounded,Actions unbounded,P2's expected actions have no finite maximum,7866,8193,96.01,,,,,
+p2_recharges_variable,Recharges vary,P2's expected recharges are not fixed,7866,8193,96.01,,,,,
+p2_recharges_unbounded,Recharges unbounded,P2's expected recharges have no finite maximum,7866,8193,96.01,,,,,
+p2_all_unbounded,"Energy, actions and recharges unbounded",all three cost metrics are unbounded over P2's set,7858,8193,95.91,,,,,
+p2_energy_cycle_exists,Energy-consuming loop available,P2's set contains an end component that consumes energy (e.g. a charger round trip): the theoretical condition for a P2_cycle policy,7858,8193,95.91,,,,,
+p2_energy_unbounded_by_energy_cycle,Energy unbounded by an energy-consuming loop,P2's energy is unbounded and an energy-consuming end component is responsible,7858,8193,95.91,,,,,
+p2_only_free_loops,Only zero-energy loops,P2's set has end components but none consumes energy (e.g. recharging at a full charger),8,8193,0.1,,,,,
+p2_energy_actions_tradeoff,Trade-off: min energy vs min actions,no P2 policy attains both the minimum energy and the minimum expected actions of P2's set,894,8193,10.91,,,,,
+p2_recharges,Some P2 policy recharges,P2's maximum expected recharges are positive,7866,8193,96.01,,,,,
+p2_necessary_recharges,Every P2 policy recharges,P2's minimum expected recharges are positive,3979,8193,48.57,,,,,
+p2_success_below_one,Failure risk unavoidable,V2(x0) < 1: the maximum success probability over all policies is below 1,687,8193,8.39,,,,,
+p2_disc_variable,Discounted value varies,the reporting discounted value (γ = 0.95) is not fixed over P2's set,7945,8193,96.97,,,,,
+p2_disc_inf_zero,Discounted value approaches 0,the infimum of the discounted value over P2's set is 0 (arbitrary delays are optimal),7856,8193,95.89,,,,,
+p2_bounded,P2 bounded in every metric,no metric is unbounded over P2's set,327,8193,3.99,,,,,
+p2_energy_spread,"Bounded energy spread within P2's set (max - min, energy units)",over scenarios with p2_energy_variable_bounded,79,8193,0.96,6.3999999999999915,32.0,61.631250000000016,83.125,34.92293314873418
+p2_energy_spread_pct,Bounded energy spread within P2's set (% of max),over scenarios with p2_energy_variable_bounded,79,8193,0.96,16.494845360824723,61.44578313253012,82.43754452896968,91.22085048010973,60.85926011434115
+p2_actions_spread,Bounded expected-actions spread within P2's set (max - min),over scenarios with p2_actions_variable_bounded,79,8193,0.96,1.0,2.5,6.803906250000002,9.8203125,3.632179588607595
+p2_energy_actions_gap,Extra expected actions needed by the min-energy policies,over scenarios with p2_energy_actions_tradeoff,894,8193,10.91,0.009374999999998579,0.41374999999999984,1.0000000000000036,3.0,0.5587199384787478
+p2_max_success,"Maximum success probability V2(x0), where below 1",over scenarios with p2_success_below_one,687,8193,8.39,0.2,0.75,0.75,0.95,0.6690902474526929

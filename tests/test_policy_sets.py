@@ -15,7 +15,7 @@ from robot_env.solvers.occupancy import OccupancyLPError, solve_occupancy_lp  # 
 from robot_env.planners.p1_discounted_reachability import plan  # noqa: E402
 from robot_env.analysis.exact_metrics import analyze  # noqa: E402
 from robot_env.analysis.policy_sets import METRICS, analyze_optimal_set, chain_metrics, metric_weights  # noqa: E402
-from robot_env.planners.p2_max_success_min_actions import a2_mask, plan_reachability_product  # noqa: E402
+from robot_env.planners.p2_undiscounted_reachability import a2_mask, plan_product as plan_reachability_product  # noqa: E402
 from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from  # noqa: E402
 from robot_env.planners.p4_discounted_min_energy import plan_energy_from  # noqa: E402
 from robot_env.solvers.action_masks import end_components, prune  # noqa: E402

@@ -1,2 +1,0 @@
-policy,initial_product_state,gamma,reachable_states,terminates,termination_probability,success_probability,failure_probability,nontermination_probability,discounted_value,expected_actions,expected_energy,expected_recharges
-P1,"<(CH, 100), q0>",0.95,3,True,1.0,0.97,0.030000000000000027,0.0,0.9215,1.0,17.549999999999997,0.0

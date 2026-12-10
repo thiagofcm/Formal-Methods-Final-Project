@@ -1,6 +1,6 @@
 """P1 - discounted reachability (reward-based): value iteration, policy extraction, optimal set.
 
-Status: VALIDATED (reward-based formulation; see evaluations/reward_based/P1/README.md).
+Status: VALIDATED (reward-based formulation; see evaluations/planners/P1/README.md).
 
 Reward-based formulation
     Product states s = (l, b, q). The accepting set F contains the states with an

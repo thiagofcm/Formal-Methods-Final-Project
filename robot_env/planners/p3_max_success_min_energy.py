@@ -12,7 +12,7 @@ Objectives, in strict lexicographic order (no weighted sum):
 P2's minimum expected number of actions is NOT a constraint: P3 may take more
 actions than P2 when that saves energy.
 
-1. V2 comes from P2 (p2_max_success_min_actions): the certified maximum success
+1. V2 comes from P2 (p2_undiscounted_reachability): the certified maximum success
    probability, the least fixed point of the gamma = 1 Bellman operator.
 
 2. Undiscounted occupancy-measure LP from x0 over ALL actions (solvers/occupancy.py):
@@ -83,13 +83,11 @@ from ..solvers.occupancy import (
     support_ranking_pairs,
     values_close,
 )
-from . import p2_max_success_min_actions as p2
+from . import p2_undiscounted_reachability as p2
 from .base import DEFAULT_MAX_ITER, SOLVER_TOLERANCE, Plan, PolicyCheck, require_feasible
-from .p2_max_success_min_actions import (
-    DEFAULT_REACH_ACCURACY,
-    ReachabilityPlan,
-    plan_reachability,
-)
+from .p2_undiscounted_reachability import DEFAULT_ACCURACY as DEFAULT_REACH_ACCURACY
+from .p2_undiscounted_reachability import ReachabilityPlan
+from .p2_undiscounted_reachability import plan as plan_reachability
 
 NAME = "P3"
 SUCCESS_SLACK = 1e-9   # success row: >= V2(x0) - SUCCESS_SLACK

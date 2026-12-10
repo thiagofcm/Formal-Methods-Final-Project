@@ -417,6 +417,9 @@ def analyze_optimal_set(plan: Plan, start: State | ProductState, gamma: float | 
     """Ranges of the five metrics over the optimal policy set of plan's planner from
     `start`, returned as {planner name: PolicySet}. The set is the planner's
     optimal_set (planners/); its identities (planner.set_identities) are checked."""
+    if gamma is None and plan.gamma >= 1.0:
+        raise ValueError(f"{plan.planner} is undiscounted: pass the reporting discount gamma < 1 explicitly "
+                         "(the 'discounted' metric of the ranges)")
     planner = get_planner(plan.planner)
     opt = planner.optimal_set(plan, start)
     c, x0, i0 = plan._c, opt.x0, opt.i0

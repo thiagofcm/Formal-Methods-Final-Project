@@ -3,13 +3,14 @@
     python scripts/finalize_montecarlo.py --source <run folder of run_montecarlo.py --out>
 
 Reads the per-policy episodes written by run_montecarlo.py and, inside the
-experiment directory (default evaluations/reward_based/P1/exp3_montecarlo;
-reward-based P1 only):
+experiment directory (default evaluations/planners/<planner>/exp3_montecarlo,
+--planner P1 or P2; reward-based formulation):
 
   <mission>/<cond>/results/<policy>/episodes.csv   one per distinct policy:
         episode, success, energy, actions, recharges, discounted_return, outcome
   <mission>/<cond>/plots/{success,energy,actions}.{png,pdf}
-        grouped bars (P1 x two selections), 99% confidence intervals, exact values
+        grouped bars (planner x two selections), 99% confidence intervals, exact values
+        (P2: if P2_cycle could not be built, see cycle_status.csv, only P2_minE is shown)
   summary.csv      one row per selection (10), metrics over all episodes, exact values
   RESULTS.md       one table per mission and the main findings
   montecarlo_run.json  provenance of the reused run
@@ -33,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 Z99 = 2.5758293035489
-SETS = ("P1",)   # reward-based reformulation: P1 only
+SETS = ("P1",)   # the planner of this run (set from --planner)
 # the two selections per planner: (first, second)
 PAIRS = {"P1": ("P1_minE", "P1_maxE"), "P2": ("P2_minE", "P2_cycle"),
          "P3": ("P3_minA", "P3_loop"), "P4": ("P4_minA", "P4_maxA")}
@@ -132,6 +133,8 @@ def plot_mission(rows: dict[str, dict], title: str, folder: Path, episodes: int)
         top = 0.0
         for gi, s in enumerate(SETS):
             for j, role in enumerate(PAIRS[s]):
+                if role not in rows:          # P2_cycle not available (see cycle_status.csv)
+                    continue
                 r = rows[role]
                 x = gi + (j - 0.5) * (width + gap)
                 mean = r[f"{metric}_mean"]
@@ -166,9 +169,10 @@ def plot_mission(rows: dict[str, dict], title: str, folder: Path, episodes: int)
         ax.set_axisbelow(True)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
-        handles = [Patch(facecolor=BLUE, label="Policy 1: minimum boundary"),
-                   Patch(facecolor=ORANGE, label="Policy 2: maximum boundary")]
-        if any(PAIRS[s][1] in ("P2_cycle", "P3_loop") for s in SETS):
+        handles = [Patch(facecolor=BLUE, label="Policy 1: minimum boundary")]
+        if any(PAIRS[s][1] in rows and PAIRS[s][1] not in ("P2_cycle", "P3_loop") for s in SETS):
+            handles.append(Patch(facecolor=ORANGE, label="Policy 2: maximum boundary"))
+        if any(PAIRS[s][1] in rows and PAIRS[s][1] in ("P2_cycle", "P3_loop") for s in SETS):
             handles.append(Patch(facecolor=ORANGE_LIGHT, edgecolor=ORANGE, hatch="////",
                                  label="Policy 2: representative loop, ε = 0.1 (not a bound)"))
         handles += [Line2D([], [], color=INK, marker="|", linestyle="none", markersize=9, label="99% CI"),
@@ -192,9 +196,13 @@ def plot_mission(rows: dict[str, dict], title: str, folder: Path, episodes: int)
 # ------------------------------------------------------------------ main
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", default=str(ROOT / "evaluations" / "reward_based" / "P1" / "exp3_montecarlo"))
+    ap.add_argument("--planner", choices=("P1", "P2"), default="P1")
+    ap.add_argument("--root", default=None, help="default: evaluations/planners/<planner>/exp3_montecarlo")
     ap.add_argument("--source", required=True, help="output folder of run_montecarlo.py --out")
     args = ap.parse_args()
+    args.root = args.root or str(ROOT / "evaluations" / "planners" / args.planner / "exp3_montecarlo")
+    global SETS
+    SETS = (args.planner,)
     root, src = Path(args.root), Path(args.source)
     notes = json.loads((root / "notes.json").read_text()) if (root / "notes.json").exists() else {}
 
@@ -227,6 +235,8 @@ def main() -> None:
             rows: dict[str, dict] = {}
             for s in SETS:
                 for role in PAIRS[s]:
+                    if role not in by_role:   # not selected (P2_cycle unavailable: cycle_status.csv)
+                        continue
                     r = by_role[role]
                     run_role = r["same_as"] or role
                     x = st[run_role]
@@ -244,7 +254,8 @@ def main() -> None:
                         row[f"{m}_ci99_low"] = x[f"{m}_ci99_low"]
                         row[f"{m}_ci99_high"] = x[f"{m}_ci99_high"]
                         row[f"{m}_theory"] = float(r[m])
-                    row["shared_with_in_planner"] = (by_role[other]["same_as"] or other) == run_role
+                    row["shared_with_in_planner"] = (other in by_role
+                                                     and (by_role[other]["same_as"] or other) == run_role)
                     rows[role] = row
             folder = mdir / cond / "plots"
             folder.mkdir(parents=True, exist_ok=True)
@@ -285,19 +296,33 @@ def main() -> None:
 def write_results_md(root: Path, missions, notes: dict, run: dict) -> None:
     n = run["episodes"]
     n_sel = sum(len(PAIRS[s]) for s in SETS)
+    pl = SETS[0]
+    cycles = {(r["mission"], r["condition"]): r for r in read_csv(root / "cycle_status.csv")} \
+        if (root / "cycle_status.csv").exists() else {}
     trunc = sum(r["truncated_episodes"] for _, _, _, rows, _, _ in missions for r in rows.values())
-    md = ["# Monte Carlo results (P1, reward-based formulation)", "",
-          f"Environment `grid_onediag.yaml`, discount γ = {run['gamma']}. {n:,} episodes per distinct policy "
+    disc = (f"discount γ = {run['gamma']}" if pl == "P1" else
+            f"undiscounted planner (γ = 1); discounted return reported at γ = {run['gamma']}")
+    md = [f"# Monte Carlo results ({pl}, reward-based formulation)", "",
+          f"Environment `grid_onediag.yaml`, {disc}. {n:,} episodes per distinct policy "
           f"(seed {run['seed']}, action limit {run['max_actions']}; "
           + ("no episode was truncated" if trunc == 0 else f"{trunc} truncated episode(s)") + f"). Five missions, "
-          f"{n_sel} policy selections each ({n_sel * len(missions)}); identical selections share one simulation and "
+          f"{n_sel} policy selections each ({sum(len(x[3]) for x in missions)} in all); identical selections share one simulation and "
           "report the same results.", "",
           "Every metric is averaged over **all** episodes (successful or not), as are the exact values. Cells: "
           "Monte Carlo mean ± empirical standard deviation, with the exact value in brackets. Success: empirical "
           "rate [exact probability]. Discounted return (reward-based: R = 1 on entering the accepting set): "
           "γ^(T−1) on a success after T actions, 0 otherwise.", "",
-          "**Selections.** `P1_minE` and `P1_maxE` are the *boundary* policies of P1's optimal set for expected "
-          "energy (fewest expected actions among each); their exact values are the attained extremes of the set.",
+          ("**Selections.** `P1_minE` and `P1_maxE` are the *boundary* policies of P1's optimal set for expected "
+           "energy (fewest expected actions among each); their exact values are the attained extremes of the set."
+           if pl == "P1" else
+           "**Selections.** `P2_minE` is the minimum-energy policy of P2's optimal set (fewest expected actions "
+           "among those): its exact energy is the attained lower bound of the set. `P2_cycle` is P2_minE diverted "
+           "into an energy-consuming charger cycle that it leaves with probability ε = 0.1 per visit: it still "
+           "succeeds with probability V2 and terminates almost surely, but its energy and actions are a "
+           "*representative* of the unbounded part of P2's set, not a bound (the supremum is ∞; smaller ε "
+           "gives arbitrarily large values). `cycle_status.csv` records why P2_cycle would be missing "
+           "(`none_theoretical`: no energy-consuming end component in P2's set; `construction_failed`: one "
+           "exists but the construction found none)."),
           ""]
     for spec, cond, battery, rows, ranges, folder in missions:
         mid = spec["mission_id"]
@@ -309,6 +334,11 @@ def write_results_md(root: Path, missions, notes: dict, run: dict) -> None:
                "|---|---|---|---|---|---|---|---|"]
         for s in SETS:
             for role in PAIRS[s]:
+                if role not in rows:
+                    cy = cycles.get((mid, cond), {})
+                    md.append(f"| {s} | {SHORT[role]} | not available: {cy.get('status', 'not selected')} | "
+                              "– | – | – | – | – |")
+                    continue
                 r = rows[role]
                 shared = f" (= {r['shared_with']})" if r["shared_with"] else ""
                 cells = [f"{r['success_mean']:.3f} [{r['success_theory']:.3f}]"]
@@ -316,7 +346,7 @@ def write_results_md(root: Path, missions, notes: dict, run: dict) -> None:
                     d = 3 if m == "discounted" else 2
                     cells.append(f"{fmt(r[f'{m}_mean'], d)} ± {fmt(r[f'{m}_std'], d)} [{fmt(r[f'{m}_theory'], d)}]")
                 md.append(f"| {s} | {SHORT[role]}{shared} | {r['selection_type']} | " + " | ".join(cells) + " |")
-        md += ["", "Exact ranges over P1's optimal set:", "",
+        md += ["", f"Exact ranges over {pl}'s optimal set:", "",
                "| Set | Success | Discounted | Energy | Actions | Recharges |", "|---|---|---|---|---|---|"]
         for s in SETS:
             md.append(f"| {s} | " + " | ".join(ranges[s][m] for m in METRICS) + " |")

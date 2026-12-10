@@ -103,7 +103,7 @@ def run_formula(job: tuple[str, str, str, str, float, list[str]]) -> list[dict]:
     from robot_env.planners.p1_discounted_reachability import plan
     from robot_env.analysis.exact_metrics import analyze
     from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from
-    from robot_env.planners.p2_max_success_min_actions import plan_reachability_product
+    from robot_env.planners.p2_undiscounted_reachability import plan_product as plan_reachability_product
 
     t0 = time.perf_counter()
     mdp = RobotMDP(load_config(config))

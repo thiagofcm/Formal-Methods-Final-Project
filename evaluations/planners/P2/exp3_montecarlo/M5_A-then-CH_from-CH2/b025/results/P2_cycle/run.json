@@ -1,0 +1,11 @@
+{
+ "experiment_id": "M5-b025-P2_cycle",
+ "policy_file": "b025/policies/P2_cycle.json",
+ "episodes": 1000,
+ "seed": 0,
+ "action_seed": 1592590336,
+ "max_actions": 1000,
+ "gamma": 0.95,
+ "seconds": 0.463,
+ "policy_type": "randomized"
+}

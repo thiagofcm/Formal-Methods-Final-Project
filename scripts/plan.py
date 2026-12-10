@@ -28,7 +28,7 @@ from robot_env.formal.mission import MissionInfeasibleError  # noqa: E402
 
 
 def report_p2(args, mdp: RobotMDP, start: State) -> None:
-    from robot_env.planners.p2_max_success_min_actions import plan_reachability
+    from robot_env.planners.p2_undiscounted_reachability import plan as plan_reachability
 
     p = plan_reachability(args.formula, mdp, max_iter=args.max_iter)
     x0 = p.lift(start)
@@ -70,7 +70,7 @@ def report_p2(args, mdp: RobotMDP, start: State) -> None:
 
 def report_p3(args, mdp: RobotMDP, start: State) -> None:
     from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from
-    from robot_env.planners.p2_max_success_min_actions import plan_reachability
+    from robot_env.planners.p2_undiscounted_reachability import plan as plan_reachability
 
     p2 = plan_reachability(args.formula, mdp, max_iter=args.max_iter)
     x0 = p2.lift(start)

@@ -1,7 +1,7 @@
 """Planners: one module per planning formulation.
 
     P1  p1_discounted_reachability   max E[gamma^(T-1) 1{success}] (reward-based)      VALIDATED
-    P2  p2_max_success_min_actions   max P(success), then min E[actions]             draft
+    P2  p2_undiscounted_reachability max P(success) (gamma = 1)                      VALIDATED
     P3  p3_max_success_min_energy    max P(success), then min E[energy]              draft
     P4  p4_discounted_min_energy     max discounted reachability, then min E[energy] draft
 
@@ -17,16 +17,16 @@ validated under the reward-based formulation (see each module's status line).
 
 from types import ModuleType
 
-from . import p1_discounted_reachability, p2_max_success_min_actions, p3_max_success_min_energy
+from . import p1_discounted_reachability, p2_undiscounted_reachability, p3_max_success_min_energy
 from . import p4_discounted_min_energy
 
 PLANNERS: dict[str, ModuleType] = {
     "P1": p1_discounted_reachability,
-    "P2": p2_max_success_min_actions,
+    "P2": p2_undiscounted_reachability,
     "P3": p3_max_success_min_energy,
     "P4": p4_discounted_min_energy,
 }
-VALIDATED = ("P1",)
+VALIDATED = ("P1", "P2")
 
 
 def get_planner(name: str) -> ModuleType:
