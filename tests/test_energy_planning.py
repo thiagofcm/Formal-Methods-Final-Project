@@ -26,6 +26,7 @@ from robot_env.energy_planning import (  # noqa: E402
 )
 from robot_env.evaluation import EvaluationConfig, evaluate  # noqa: E402
 from robot_env.planning import MissionInfeasibleError, plan, policy_energy  # noqa: E402
+from robot_env.policy_analysis import analyze  # noqa: E402
 
 from test_planning import detour_config, doomed_config  # noqa: E402
 
@@ -86,19 +87,21 @@ def test_stochastic_tie_preserves_reachability_and_saves_energy():
 
     # Monte Carlo with the same seed: both policies draw the same random numbers
     # (same first-corridor outcome per episode), so successes coincide exactly.
-    cfg = dict(formula="F at_G", initial_location="S", initial_battery=20, gamma=GAMMA,
-               episodes=2000, seed=7)
-    e1 = evaluate(p1, EvaluationConfig(**cfg))
-    e4 = evaluate(p4, EvaluationConfig(**cfg))
+    cfg = dict(initial_location="S", initial_battery=20, gamma=GAMMA, episodes=2000, seed=7)
+    e1 = evaluate(p1.as_policy(), EvaluationConfig(**cfg))
+    e4 = evaluate(p4.as_policy(), EvaluationConfig(**cfg))
     assert [r.outcome for r in e1.episodes] == [r.outcome for r in e4.episodes]
     s1, s4 = e1.summary, e4.summary
-    assert s1["planner"] == "P1" and s4["planner"] == "P4"
+    assert s1["policy"] == "P1" and s4["policy"] == "P4"
     assert s1["empirical_discounted_value"] == s4["empirical_discounted_value"]
     assert s1["empirical_discounted_value"] == pytest.approx(v, abs=0.03)
     assert s1["energy_mean_all"] == pytest.approx(15, abs=0.6)
     assert s4["energy_mean_all"] == pytest.approx(12, abs=0.6)
     assert s4["energy_mean_success"] == 4 and s1["energy_mean_success"] == 10
-    assert s4["predicted_energy"] == pytest.approx(12) and s1["predicted_energy"] == pytest.approx(15)
+    # exact predictions come from the planner-independent analysis, not the evaluator
+    a1, a4 = (analyze(p.as_policy(), State("S", 20), GAMMA) for p in (p1, p4))
+    assert a4.expected_energy == pytest.approx(12) and a1.expected_energy == pytest.approx(15)
+    assert a1.discounted_value == pytest.approx(v) and a4.discounted_value == pytest.approx(v)
 
 
 # --------------------------------------------------------------- A* and policy

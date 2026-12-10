@@ -46,6 +46,7 @@ achieve it, minimizes the expected total energy consumed from the initial state.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from scipy.optimize import linprog
@@ -93,6 +94,32 @@ class EnergyPlan(Plan):
         self.lp = lp
         self.energy = energy
         self.reference_energy = reference_energy
+
+    def policy_info(self) -> dict[str, Any]:
+        # P4's energy optimality refers to this initial state (states without
+        # occupancy from x0 keep P1's action).
+        return {**super().policy_info(), "initial_state": str(self.initial_state)}
+
+    def verification(self, x0: ProductState | None = None) -> dict[str, Any]:
+        """P1's certificate plus the A* tolerance, the occupancy LP and P4's checks (from its x0)."""
+        e1 = self.reference_energy
+        out = super().verification(x0 if x0 is not None else self.initial_state)
+        out.update({
+            "objective": "discounted reachability, then minimum expected energy",
+            "lp_initial_state": str(self.initial_state),
+            "a_star_tolerance": self.tau,
+            "lp_status": self.lp.status,
+            "lp_objective": self.lp.objective,
+            "lp_variables": self.lp.variables,
+            "lp_constraints": self.lp.constraints,
+            "lp_occupied_states": self.lp.occupied_states,
+            "lp_split_states": self.lp.split_states,
+            "policy_energy_x0": self.energy.expected_energy,
+            "reference_policy_value_x0": self.reference.policy_value(self.initial_state),
+            "reference_terminates": e1.terminates,
+            "reference_energy_x0": e1.expected_energy,
+        })
+        return out
 
 
 def optimal_action_mask(p: Plan) -> tuple[np.ndarray, float]:

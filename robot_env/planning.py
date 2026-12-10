@@ -66,145 +66,40 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Iterator, Mapping
+from typing import TYPE_CHECKING, Any, Iterator, Mapping
 
 import numpy as np
 
 from .automaton import TaskDFA
+# Mission-level definitions (terminal classification, compiled product) live in
+# mission.py so that evaluation and analysis do not depend on any planner; they
+# are re-exported here unchanged.
+from .mission import (  # noqa: F401
+    FAIL_BATTERY,
+    FAIL_IMPOSSIBLE,
+    FAIL_TRAP,
+    CompiledProduct as _Compiled,
+    Mission,
+    MissionInfeasibleError,
+    build_product,
+    expected_energy,
+    is_failed,
+    is_success,
+)
 from .model import Action, RobotMDP, State
 from .product_mdp import ProductMDP, ProductState
+
+if TYPE_CHECKING:
+    from .policy import ProductPolicy
 
 DEFAULT_ACCURACY = 1e-8
 DEFAULT_MAX_ITER = 1_000_000
 SOLVER_TOLERANCE = 1e-9  # floating-point slack of the exact linear solves
 
-FAIL_BATTERY = "battery"        # physical FAILURE
-FAIL_TRAP = "trap"              # DFA trap
-FAIL_IMPOSSIBLE = "impossible"  # success unreachable (zero reachability)
-
-
-class MissionInfeasibleError(ValueError):
-    """The mission cannot be accomplished from the given initial state."""
-
-
-def is_success(prod: ProductMDP, x: ProductState) -> bool:
-    """Mission accomplished: accepting DFA state reached without physical failure."""
-    return prod.is_accepting(x) and not prod.is_failure(x)
-
-
-def is_failed(prod: ProductMDP, x: ProductState) -> bool:
-    """Product-level failure: physical failure (any DFA state) or a DFA trap.
-    Plan.is_failed additionally covers states where the mission is impossible."""
-    return prod.is_failure(x) or prod.is_trap(x)
-
-
-def expected_energy(prod: ProductMDP, x: ProductState, a: Action) -> float:
-    """c(x, a) = sum_o p_o min(cost_o, battery): the energy actually drawn."""
-    return sum(o.probability * min(o.cost, x.s.battery) for o in prod.transitions(x, a))
-
 
 def _check_gamma(gamma: float) -> None:
     if not 0.0 < gamma < 1.0:
         raise ValueError(f"gamma must satisfy 0 < gamma < 1 (discounted reachability), got {gamma}")
-
-
-# --------------------------------------------------------------------- compiled form
-class _Compiled:
-    """Index-based arrays for the product MDP.
-
-    pairs   one entry per (decision state, enabled action), grouped by state in
-            state order and by action in the MDP's action order;
-    entries one entry per (pair, successor) with the aggregated probability,
-            grouped by pair.
-    Decision states are the nonterminal states (terminal = success, physical
-    failure, DFA trap, or mission impossible).
-    """
-
-    def __init__(self, prod: ProductMDP) -> None:
-        self.states: list[ProductState] = list(prod.states())
-        self.index = {x: i for i, x in enumerate(self.states)}
-        n = len(self.states)
-        self.success = np.array([is_success(prod, x) for x in self.states], dtype=bool)
-        absorbing = np.array([prod.is_terminal(x) for x in self.states], dtype=bool)
-
-        # All (state, action) pairs of the non-absorbing states.
-        pair_state: list[int] = []
-        pair_action: list[Action] = []
-        pair_energy: list[float] = []
-        pair_succ: list[list[tuple[int, float]]] = []
-        for i, x in enumerate(self.states):
-            if absorbing[i]:
-                continue
-            for a in prod.actions(x):
-                pair_state.append(i)
-                pair_action.append(a)
-                pair_energy.append(expected_energy(prod, x, a))
-                pair_succ.append([(self.index[y], pr)
-                                  for y, pr in prod.successor_distribution(x, a).items()])
-
-        # Exact qualitative reachability: backward BFS from the successful states
-        # over positive-probability transitions of any action.
-        preds: list[list[int]] = [[] for _ in range(n)]
-        for i, succ in zip(pair_state, pair_succ):
-            for j, _ in succ:
-                preds[j].append(i)
-        feasible = self.success.copy()
-        queue = deque(np.flatnonzero(feasible).tolist())
-        while queue:
-            j = queue.popleft()
-            for i in preds[j]:
-                if not feasible[i]:
-                    feasible[i] = True
-                    queue.append(i)
-        self.feasible = feasible                       # success or success reachable
-        self.impossible = ~absorbing & ~feasible       # nonterminal in M x A, but V* = 0
-        self.terminal = absorbing | self.impossible
-
-        keep = [p for p, i in enumerate(pair_state) if not self.terminal[i]]
-        self.pair_action = [pair_action[p] for p in keep]
-        self.pair_state = np.array([pair_state[p] for p in keep], dtype=np.int64)
-        self.pair_energy = np.array([pair_energy[p] for p in keep], dtype=float)
-        entry_pair, entry_col, entry_prob = [], [], []
-        for k, p in enumerate(keep):
-            for j, pr in pair_succ[p]:
-                entry_pair.append(k)
-                entry_col.append(j)
-                entry_prob.append(pr)
-        self.entry_pair = np.array(entry_pair, dtype=np.int64)
-        self.entry_col = np.array(entry_col, dtype=np.int64)
-        self.entry_prob = np.array(entry_prob, dtype=float)
-        self.num_pairs = len(keep)
-        # entries of pair k: entry_start[k] .. entry_end[k]
-        self.entry_start = np.searchsorted(self.entry_pair, np.arange(self.num_pairs), side="left")
-        self.entry_end = np.searchsorted(self.entry_pair, np.arange(self.num_pairs), side="right")
-        # Decision states and their pair ranges: pairs of decision[k] are starts[k] .. ends[k].
-        self.decision, self.starts = np.unique(self.pair_state, return_index=True)
-        self.ends = np.append(self.starts[1:], self.num_pairs)
-        self.decision_pos = np.full(n, -1, dtype=np.int64)
-        self.decision_pos[self.decision] = np.arange(len(self.decision))
-        self.v0 = self.success.astype(float)  # fixed values: 1 success, 0 otherwise
-
-    def pairs_of(self, i: int) -> range:
-        k = self.decision_pos[i]
-        return range(0) if k < 0 else range(int(self.starts[k]), int(self.ends[k]))
-
-    def successors(self, p: int) -> Iterator[tuple[int, float]]:
-        for e in range(int(self.entry_start[p]), int(self.entry_end[p])):
-            yield int(self.entry_col[e]), float(self.entry_prob[e])
-
-    def q_values(self, v: np.ndarray, gamma: float) -> np.ndarray:
-        """Q(x, a) = gamma * sum_x' P(x'|x,a) v(x') for every pair."""
-        if self.num_pairs == 0:
-            return np.zeros(0)
-        w = self.entry_prob * v[self.entry_col]
-        return gamma * np.bincount(self.entry_pair, weights=w, minlength=self.num_pairs)
-
-    def bellman(self, v: np.ndarray, gamma: float) -> np.ndarray:
-        out = self.v0.copy()  # terminal states keep their fixed value
-        if self.num_pairs:
-            out[self.decision] = np.maximum.reduceat(self.q_values(v, gamma), self.starts)
-        return out
-
 
 # --------------------------------------------------------------------- results
 @dataclass(frozen=True)
@@ -334,6 +229,48 @@ class Plan:
                     order.append(o.next_state)
         return iter(order)
 
+    # ------------------------------------------- planner-independent interface
+    @property
+    def mission(self) -> Mission:
+        """The mission (product + terminal classification) this plan was computed on.
+        One instance per compiled product: plans derived from this one share it."""
+        m = getattr(self._c, "mission", None)
+        if m is None:
+            m = Mission(self.product, self._c)
+            self._c.mission = m
+        return m
+
+    def policy_info(self) -> dict[str, Any]:
+        """Metadata stored with the exported policy (labels only, never used by evaluation)."""
+        return {"planner": self.planner, "gamma": self.gamma}
+
+    def as_policy(self) -> "ProductPolicy":
+        """The plan's deterministic policy, detached from the planner."""
+        from .policy import ProductPolicy
+
+        return ProductPolicy(self.mission, self.policy(), name=self.planner, info=self.policy_info())
+
+    def verification(self, x0: ProductState | None = None) -> dict[str, Any]:
+        """Planner-specific optimality checks (P1: value-iteration certificate and policy gap)."""
+        out: dict[str, Any] = {
+            "planner": self.planner,
+            "objective": "discounted reachability",
+            "gamma": self.gamma,
+            "vi_accuracy": self.vi.accuracy,
+            "vi_iterations": self.vi.iterations,
+            "vi_converged": self.vi.converged,
+            "vi_bellman_residual": self.vi.bellman_residual,
+            "vi_error_bound": self.vi.error_bound,
+            "policy_max_gap": self.check.max_gap,
+            "policy_allowed_gap": self.check.allowed_gap,
+            "policy_suboptimality_bound": self.check.suboptimality_bound,
+        }
+        if x0 is not None:
+            out["initial_product_state"] = str(x0)
+            out["value_x0"] = self.value(x0)              # V(x0) from value iteration
+            out["policy_value_x0"] = self.policy_value(x0)  # exact V^pi(x0)
+        return out
+
     def with_policy(self, policy_pairs: np.ndarray, planner: str,
                     allowed_gap: float | None) -> "Plan":
         """Same values V, another deterministic policy (pair index per state).
@@ -448,14 +385,6 @@ def plan_product(
         )
     allowed = vi.error_bound * (1.0 + gamma) / (1.0 - gamma) + SOLVER_TOLERANCE
     return _finalize(product, c, v, vi, _greedy_pairs(c, v, gamma), "P1", allowed)
-
-
-def build_product(formula: str, mdp: RobotMDP) -> ProductMDP:
-    """Co-safe LTL formula -> DFA over the MDP's label alphabet -> product MDP."""
-    from .ltl import ltl_to_dfa  # Spot is only needed here
-
-    alphabet = {mdp.labels(s) for s in mdp.states()}
-    return ProductMDP(mdp, ltl_to_dfa(formula, alphabet))
 
 
 def plan(
