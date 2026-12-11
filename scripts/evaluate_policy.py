@@ -81,13 +81,13 @@ def planned_policy(args, mdp: RobotMDP, start: State):
         p = plan_reachability(args.formula, mdp)
         p.mission.require_feasible(p.lift(start))
         if args.planner == "P3":
-            from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from
+            from robot_env.planners.p3_energy_undiscounted_reachability import plan_reachability_energy_from
 
             p = plan_reachability_energy_from(p, start)
     else:
         p = plan(args.formula, mdp, args.gamma, args.accuracy)  # computed once
         if args.planner == "P4":
-            from robot_env.planners.p4_discounted_min_energy import plan_energy_from  # needs SciPy
+            from robot_env.planners.p4_energy_discounted_reachability import plan_energy_from  # needs SciPy
 
             p = plan_energy_from(p, start)
     x0 = p.lift(start)

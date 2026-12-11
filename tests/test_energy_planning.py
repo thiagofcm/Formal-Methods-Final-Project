@@ -1,4 +1,4 @@
-"""P4: energy-aware discounted reachability (occupancy-measure LP over A*).
+"""P4: energy-optimal discounted reachability (undiscounted occupancy LP over P1's certified A*).
 
 Tie layouts (test-only maps): from (S, 20), mission F at_G, two two-step routes
 with identical discounted reachability but different energy:
@@ -12,21 +12,22 @@ attempt draws the whole remaining battery (min(30, 20) = 20).
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from robot_env import Action, EnvConfig, RobotMDP, State, load_config
 
 pytest.importorskip("spot")
 pytest.importorskip("scipy")
-from robot_env.planners.p4_discounted_min_energy import (  # noqa: E402
+from robot_env.planners.p4_energy_discounted_reachability import (  # noqa: E402
     EnergyPlan,
-    optimal_action_mask,
     plan_energy,
     plan_energy_from,
 )
 from robot_env.analysis.monte_carlo import EvaluationConfig, evaluate  # noqa: E402
 from robot_env.formal.mission import MissionInfeasibleError  # noqa: E402
-from robot_env.planners.p1_discounted_reachability import plan  # noqa: E402
+from robot_env.planners.p1_discounted_reachability import certified_a_star, plan  # noqa: E402
+from robot_env.solvers.occupancy import normalize_occupancy as normalize  # noqa: E402
 from robot_env.planners.base import policy_energy  # noqa: E402
 from robot_env.analysis.exact_metrics import analyze  # noqa: E402
 
@@ -111,17 +112,18 @@ def test_a_star_excludes_suboptimal_actions():
     """Detour layout, gamma = 0.95: only move(M) is optimal at (S, 10)."""
     p1, p4 = both(RobotMDP(detour_config()), "F at_G", State("S", 10))
     x0 = p1.lift(State("S", 10))
-    mask, tau = optimal_action_mask(p1)
+    mask, info = certified_a_star(p1)
+    assert (mask == p4.a_star).all()          # P4 uses P1's certified A*, unchanged
     c = p1._c
     a_star = {c.pair_action[k] for k in c.pairs_of(c.index[x0]) if mask[k]}
-    assert a_star == {Action.move("M")} and tau < 1e-9
+    assert a_star == {Action.move("M")} and info.tolerance < 1e-9 and info.separated
     assert p4.action(x0) == p1.action(x0) == Action.move("M")
     assert p4.energy.expected_energy == pytest.approx(2.8)
 
 
 def test_policy_is_deterministic_and_in_a_star(four_rooms):
     p1, p4 = both(four_rooms, "F(at_B & F(at_D & F at_CH))", State("A", 100))
-    mask, _ = optimal_action_mask(p1)
+    mask, _ = certified_a_star(p1)
     c = p1._c
     pol = p4.policy()
     nonterminal = [x for x in p4.product.states() if not p4.is_terminal(x)]
@@ -130,6 +132,29 @@ def test_policy_is_deterministic_and_in_a_star(four_rooms):
         (k,) = [k for k in c.pairs_of(c.index[x]) if c.pair_action[k] == pol[x]]
         assert mask[k]
     assert p4.check.max_gap <= p4.check.allowed_gap
+
+
+def test_policy_is_the_normalized_occupation_measure():
+    """pi*(a|s) = d*(s,a) / sum_a' d*(s,a') on occupied states; the plan follows it there."""
+    mdp = RobotMDP(tie_config(True))
+    p1, p4 = both(mdp, "F at_G", State("S", 20))
+    c = p4._c
+    occupied = {x for x, _ in p4.lp.occupancy}
+    totals = {x: sum(d for (y, _), d in p4.lp.occupancy.items() if y == x) for x in occupied}
+    for (x, a), d in p4.lp.occupancy.items():
+        k = next(k for k in c.pairs_of(c.index[x]) if c.pair_action[k] == a)
+        assert p4.pi[k] == pytest.approx(d / totals[x])
+        assert p4.action(x) == a                           # deterministic: one action per occupied state
+    assert set(np.flatnonzero(p4.pi > 0)) <= set(np.flatnonzero(p4.a_star))
+    for x in occupied:
+        assert sum(p4.pi[k] for k in c.pairs_of(c.index[x])) == pytest.approx(1.0)
+    # normalize: a split flow gives a randomized distribution, an empty state none
+    flow = np.zeros(c.num_pairs)
+    i0 = c.index[p1.lift(State("S", 20))]
+    ks = list(c.pairs_of(i0))
+    flow[ks[0]], flow[ks[1]] = 0.25, 0.75
+    pi = normalize(c, flow)
+    assert pi[ks[0]] == pytest.approx(0.25) and pi[ks[1]] == pytest.approx(0.75) and pi.sum() == pytest.approx(1)
 
 
 @pytest.mark.parametrize("formula", ["F(at_B & F at_D)", "F(at_B & F(at_D & F at_CH))"])

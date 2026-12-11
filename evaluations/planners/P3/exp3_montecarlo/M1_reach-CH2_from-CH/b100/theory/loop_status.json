@@ -1,0 +1,14 @@
+{
+ "role": "P3_loop",
+ "status": "constructed",
+ "description": "a zero-energy end component exists and the loop policy was built",
+ "end_components": 1,
+ "zero_energy_end_components": 1,
+ "actions_unbounded": true,
+ "eps": 0.1,
+ "P3_minA_eq_P2_minE": true,
+ "P3_minA_eq_planner_policy": false,
+ "energy": 30.0,
+ "charger_state": "<(CH, 100), q0>",
+ "construction": "at <(CH, 100), q0> recharge again w.p. 1-eps (zero energy, same state), else follow the base policy"
+}

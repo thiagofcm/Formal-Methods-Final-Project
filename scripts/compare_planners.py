@@ -150,13 +150,13 @@ def main() -> None:
             if name == "P1":
                 plans[name] = p1
             elif name == "P4":
-                from robot_env.planners.p4_discounted_min_energy import plan_energy_from
+                from robot_env.planners.p4_energy_discounted_reachability import plan_energy_from
 
                 plans[name] = plan_energy_from(p1, start)
             elif name == "P2":
                 plans[name] = p2
             else:
-                from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from
+                from robot_env.planners.p3_energy_undiscounted_reachability import plan_reachability_energy_from
 
                 plans[name] = plan_reachability_energy_from(p2, start)
     except MissionInfeasibleError as exc:

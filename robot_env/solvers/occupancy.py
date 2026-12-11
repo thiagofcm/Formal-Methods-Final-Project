@@ -1,7 +1,7 @@
-"""Undiscounted occupancy-measure LPs and deterministic policy extraction.
+"""Undiscounted occupancy-measure LPs and policy recovery by normalization.
 
-Shared by the planners (e.g. P3: minimum energy subject to maximum success
-probability) and the policy-set analysis (metric ranges and the min-energy
+Shared by the planners (P3 and P4: minimum energy over occupation measures
+restricted to optimal actions) and the policy-set analysis (metric ranges and the min-energy
 optimal face, solvers/action_masks.py).
 
 LP from an initial state x0 over a set of allowed (state, action) pairs:
@@ -24,16 +24,16 @@ reduced costs r = cost - A_eq^T y - A_ub^T z must be >= 0 (dual feasibility)
 and = 0 wherever d > 0 (complementary slackness), and the primal and dual
 objectives must agree. The violations are reported.
 
-Deterministic extraction (support_ranking_pairs): candidate actions are the
-allowed actions with positive flow. Their states are ranked by attractor layers
-toward the terminal states using candidate actions only; each state takes the
-first candidate (MDP action order) with positive probability of moving to a
-lower rank. A self-loop (e.g. recharging at full battery, energy 0) never
-lowers the rank, so it is never selected, and the extracted policy terminates
-with probability 1 on the ranked states by construction. Unranked states keep a
-fallback policy. Every candidate has zero reduced cost, so a terminating policy
-built from candidates attains the LP optimum when it also satisfies the extra
-rows; this is checked exactly by the callers.
+Policy recovery (occupancy_policy): the policy of an occupation measure d is
+its normalization pi(a|x) = d(x,a) / sum_a' d(x,a') on the states with positive
+total occupation, with no other tie-break. Every state visited by pi from x0
+has positive occupation (flow conservation), and no closed class of pi can
+receive flow from x0 (summing the flow rows over the class leaves
+mu(class) + inflow = 0), so pi terminates with probability 1 from x0 and its
+occupation measure is d on the states it visits. Basic (vertex) solutions,
+which HiGHS dual simplex returns, put each state's flow on one action, so pi is
+deterministic there; occupancy_policy reports how many states split their flow.
+States without occupation keep a caller-supplied fallback action.
 """
 
 from __future__ import annotations
@@ -46,7 +46,6 @@ from scipy.optimize import linprog
 from scipy.sparse import coo_matrix
 
 from ..formal.mission import CompiledProduct as _Compiled
-from .markov_chain import first_pair
 
 FLOW_TOLERANCE = 1e-12     # occupancy below this counts as zero
 ENERGY_RTOL = 1e-6         # relative tolerance for energy comparisons
@@ -200,24 +199,27 @@ def solve_occupancy_lp(c: _Compiled, i0: int, allowed: np.ndarray, cost: np.ndar
     )
 
 
-def support_ranking_pairs(c: _Compiled, candidate: np.ndarray, fallback: np.ndarray) -> tuple[np.ndarray, int]:
-    """Deterministic policy from candidate pairs by progress ranking toward the
-    terminal states; states without a ranked candidate keep `fallback`.
-    Returns (pair per state, number of states ranked)."""
+def normalize_occupancy(c: _Compiled, flow: np.ndarray) -> np.ndarray:
+    """pi(a|x) = d(x,a) / sum_a' d(x,a') per pair, on states with positive total occupation (0 elsewhere)."""
+    d = np.where(flow > FLOW_TOLERANCE, flow, 0.0)
+    total = np.add.reduceat(d, c.starts) if c.num_pairs else np.zeros(0)
+    per_pair = np.repeat(total, c.ends - c.starts)
+    return np.divide(d, per_pair, out=np.zeros_like(d), where=per_pair > 0)
+
+
+def occupancy_policy(c: _Compiled, flow: np.ndarray, fallback: np.ndarray) -> tuple[np.ndarray, np.ndarray, int]:
+    """Policy recovered from an occupation measure by normalization.
+    Returns (pi per pair, deterministic pair per state, number of split states). On occupied states
+    whose pi is deterministic the pair is pi's action; every other state keeps `fallback` (callers
+    must reject split states if they need a deterministic policy)."""
+    pi = normalize_occupancy(c, flow)
+    support = np.bincount(c.pair_state[pi > 0], minlength=len(c.states))
     pairs = fallback.copy()
-    done = c.terminal.copy()
-    ranked = 0
-    while c.num_pairs:
-        hit = np.bincount(c.entry_pair, weights=done[c.entry_col].astype(float), minlength=c.num_pairs) > 0
-        first = first_pair(c, candidate & hit)
-        new = (first >= 0) & ~done[c.decision]
-        if not new.any():
-            break
-        states = c.decision[new]
-        pairs[states] = first[new]
-        done[states] = True
-        ranked += int(new.sum())
-    return pairs, ranked
+    for k in np.flatnonzero(pi > 0):
+        i = int(c.pair_state[k])
+        if support[i] == 1:
+            pairs[i] = k
+    return pi, pairs, int((support > 1).sum())
 
 
 def energy_close(a: float, b: float) -> bool:

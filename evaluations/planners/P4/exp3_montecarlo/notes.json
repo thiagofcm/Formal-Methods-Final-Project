@@ -1,0 +1,33 @@
+{
+ "M1": {
+  "purpose": "P1's set contains a single policy (the risky diagonal), so P4 coincides with P1: there is no energy to save.",
+  "navigation": "CH > CH2 by the diagonal (one move, energy 17.55, success 0.97). The P1 planner returns the same policy.",
+  "b100": "Start (CH, 100)."
+ },
+ "M2": {
+  "purpose": "Three equally fast routes: P1 is indifferent among them, P4 takes the cheapest. This is the one mission where the policy the P1 planner returns is not energy-optimal.",
+  "navigation": "E > CH > B > A (8 + 8 + 8 = 24, three moves, success 1). The P1 planner returns E > C > B > A (45): P4 saves 21 energy units without changing the discounted value.",
+  "b100": "Start (E, 100)."
+ },
+ "M3": {
+  "purpose": "At battery 50, P4 keeps P1's minimum-energy plan around the volatile corridor D\u2013F.",
+  "navigation": "B > CH > G > F, recharging at CH first only when the first corridor costs 10 (then B > CH +R > D > F): energy 43.5, 3.5 expected actions, 0.5 recharges. The P1 planner returns a policy with the same energy.",
+  "b050": "Start (B, 50)."
+ },
+ "M4": {
+  "purpose": "P4 keeps P1's risky diagonal (success 0.97) and its cheap approach: energy 33.07 against 53.44 for P1's most expensive optimal policy.",
+  "navigation": "A > B > CH > CH2 (diagonal). The P1 planner returns the same route.",
+  "b100": "Start (A, 100)."
+ },
+ "M5": {
+  "purpose": "Two targets with a necessary recharge: P4 keeps the diagonal and the cheap corridors to A, 41 energy units below P1's most expensive optimal policy.",
+  "navigation": "CH2 > CH (diagonal) +R > B > A > B > CH: energy 46.34, 5.85 expected actions, 0.97 recharges. The P1 planner returns a policy with the same energy.",
+  "b025": "Start (CH2, 25)."
+ },
+ "findings": [
+  "**Simulation agrees with theory.** For every distinct policy and metric (5 \u00d7 5 = 25 comparisons) the exact value lies inside the Monte Carlo 99% confidence interval (25 of 25; largest |z| = 1.08), and no episode reached the 1,000-action limit.",
+  "**The two selections coincide.** In all five missions every metric, including expected actions, is fixed over P4's optimal set, so P4_minA and P4_maxA are the same policy and were simulated once per mission (5 distinct policies for 10 selections).",
+  "**P4 = P1_minE.** In every mission the P4 selection is the same policy as P1_minE of P1's Experiment 3 (the saved policies list the same action on every reachable state) and as the P4 planner's own policy (the normalized optimal occupation measure). With the same seed the 1,000 episodes are identical to P1_minE's, episode by episode (`coincidences.csv`).",
+  "**Energy saved against P1.** P4 consumes 17.55 (M1), 24 (M2), 43.5 (M3), 33.07 (M4) and 46.34 (M5) in expectation (Monte Carlo 17.38, 24.07, 43.88, 33.43, 46.46): 0, 21, 1.5, 20.37 and 40.74 units less than P1's most expensive optimal policy, with the same success probability and discounted value. Against the policy the P1 planner returns, the saving is 21 units in M2 and 0 elsewhere."
+ ]
+}

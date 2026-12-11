@@ -1,0 +1,3 @@
+experiment_id,mission,condition,role,family,set,eps,same_as,evaluate,members_of,success,discounted,energy,actions,recharges,p_truncated_1000,randomized_states,policy_file,note,description,aliases
+M1-b100-P4_minA,M1,b100,P4_minA,P4_minA,P4,,,True,P4,0.97,0.97,17.549999999999997,1.0,0.0,0.0,0,policies/P4_minA.json,same policy as P1_minE,P4 set: minimum expected actions (fewest expected actions),P4_maxA
+M1-b100-P4_minA,M1,b100,P4_maxA,P4_maxA,P4,,P4_minA,False,P4,0.97,0.97,17.549999999999997,1.0,0.0,0.0,0,policies/P4_minA.json,coincides with P4_minA: expected actions are fixed (1) over P4's set; same policy as P1_minE,P4 set: maximum expected actions (fewest expected actions among those),

@@ -1,0 +1,28 @@
+id,finding,description,count,denominator,percent,min,median,p90,max,mean
+status_comparative,Status: comparative,the mission is neither satisfied nor violated at the start and success is reachable,8193,8820,92.89,,,,,
+status_initially_satisfied,Status: initially_satisfied,the initial state already satisfies the mission (trivially satisfied; reported separately),324,8820,3.67,,,,,
+status_initially_violated,Status: initially_violated,"the initial state already violates it (DFA trap, e.g. !at_X U ... from X)",288,8820,3.27,,,,,
+status_infeasible,Status: infeasible,success is unreachable from the initial state,15,8820,0.17,,,,,
+status_error,Status: error,a consistency check failed,0,8820,0.0,,,,,
+certified,Certified (P4 mask separated),no near-optimal action could have been misclassified (see certification),8193,8193,100.0,,,,,
+p4_success_variable,Success varies within P4's set,P4's optimal set contains policies with different success probabilities,0,8193,0.0,,,,,
+p4_energy_variable,Energy varies within P4's set,P4's optimal set contains policies with different expected energy (impossible by definition),0,8193,0.0,,,,,
+p4_actions_variable,Actions vary,P4's expected actions are not fixed,0,8193,0.0,,,,,
+p4_recharges_variable,Recharges vary,P4's expected recharges are not fixed,0,8193,0.0,,,,,
+p4_energy_actions_tradeoff,Trade-off: min energy vs min actions,no P4 policy attains both the minimum energy and the minimum expected actions of P4's set,0,8193,0.0,,,,,
+p4_energy_success_tradeoff,Trade-off: min energy vs max success,no P4 policy attains both the minimum energy and the maximum success of P4's set,0,8193,0.0,,,,,
+p4_recharges,Some P4 policy recharges,P4's maximum expected recharges are positive,3625,8193,44.25,,,,,
+p4_necessary_recharges,Every P4 policy recharges,P4's minimum expected recharges are positive,3625,8193,44.25,,,,,
+p4_success_below_one,P4 accepts a failure risk,P4's maximum success over its set is below 1 (whether the risk is avoidable is not assessed here),2335,8193,28.5,,,,,
+p4_bounded,P4 bounded in every metric,no metric is unbounded over P4's set,8193,8193,100.0,,,,,
+p4_saves_vs_p1_returned,P4 saves energy vs P1's returned policy,P4's energy is below that of the policy the P1 planner returns (relative tolerance 1e-6),1698,8193,20.73,,,,,
+p4_saves_material_vs_p1_returned,Material saving vs P1's returned policy,the saving against P1's returned policy is >= 1 unit and >= 2% of that policy's energy,1617,8193,19.74,,,,,
+p1_returned_energy_optimal,P1's returned policy is already energy-optimal,the policy the P1 planner returns has P4's (minimum) energy,6495,8193,79.27,,,,,
+p4_saves_vs_p1_worst,P4 saves energy vs P1's worst optimal policy,P4's energy is below the maximum energy over P1's optimal set,3621,8193,44.2,,,,,
+p4_saves_material_vs_p1_worst,Material saving vs P1's worst optimal policy,the saving against P1's most expensive optimal policy is >= 1 unit and >= 2% of its energy,3371,8193,41.14,,,,,
+p4_success_differs_p1_returned,Success differs from P1's returned policy,P4's success probability differs from that of the policy the P1 planner returns,1,8193,0.01,,,,,
+p4_saving_vs_p1_worst,Energy saved vs P1's worst optimal policy (energy units),over scenarios with p4_saves_vs_p1_worst,3621,8193,44.2,0.0307499999999834,7.0,21.0,59.27669999999999,11.564917047897682
+p4_saving_vs_p1_worst_pct,Energy saved vs P1's worst optimal policy (% of its energy),over scenarios with p4_saves_vs_p1_worst,3621,8193,44.2,0.0419786625529626,13.461538461538462,38.63636363636363,56.75675675675676,17.67400104255265
+p4_saving_vs_p1_returned,Energy saved vs P1's returned policy (energy units),over scenarios with p4_saves_vs_p1_returned,1698,8193,20.73,0.12000000000000455,7.0,21.0,42.0,10.349809333701414
+p4_saving_vs_p1_returned_pct,Energy saved vs P1's returned policy (% of its energy),over scenarios with p4_saves_vs_p1_returned,1698,8193,20.73,0.1709645248610978,11.666666666666666,38.63636363636363,56.75675675675676,16.67319104447823
+p4_actions_spread,Expected-actions spread within P4's set (max - min),over scenarios with p4_actions_variable,0,8193,0.0,,,,,

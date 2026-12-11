@@ -3,13 +3,14 @@
     python scripts/theory_reports.py --part ranges      # Experiment 1 (computes the five missions' ranges)
     python scripts/theory_reports.py --part scenarios   # Experiment 2 (reads the policy-set search)
     python scripts/theory_reports.py                    # both
-    python scripts/theory_reports.py --planner P2       # the same for P2 (default P1)
+    python scripts/theory_reports.py --planner P2       # the same for P2 (default P1); also P3, P4
 
 Reward-based formulation: R = 1 on entering the accepting set (accepting DFA
 state, no physical failure), 0 otherwise; every terminal state has zero
 continuation value. P1: V^pi(x) = E[sum_t gamma^t r_t] = E[gamma^(T-1) 1{success}].
 P2 (gamma = 1): V^pi(x) = P(success); its discounted metric uses the reporting
-gamma = 0.95.
+gamma = 0.95. P3 (P2's V2, then minimum expected energy) and P4 (P1's V*, then
+minimum expected energy) add their comparison with P2 and P1 respectively.
 
 Writes, under evaluations/planners/<planner>/ (P1 shown; P2 has the same layout):
 
@@ -239,6 +240,196 @@ MAG_PLOT_P2 = [("p2_energy_spread_pct", "P2 max − min energy (% of max; bounde
                ("p2_actions_spread", "P2 max − min expected actions (bounded ranges)", ORANGE,
                 "Bounded actions spread", "", "actions never vary within\na bounded range", 20)]
 
+# P4-specific descriptions of the five missions (P4's set = P1's minimum-energy policies)
+NOTES_P4 = {
+    "M1": {"purpose": "P1's set contains a single policy (the risky diagonal), so P4 coincides with P1: there is no "
+                      "energy to save.",
+           "navigation": "CH > CH2 by the diagonal (one move, energy 17.55, success 0.97). The P1 planner returns "
+                         "the same policy."},
+    "M2": {"purpose": "Three equally fast routes: P1 is indifferent among them, P4 takes the cheapest. This is the "
+                      "one mission where the policy the P1 planner returns is not energy-optimal.",
+           "navigation": "E > CH > B > A (8 + 8 + 8 = 24, three moves, success 1). The P1 planner returns "
+                         "E > C > B > A (45): P4 saves 21 energy units without changing the discounted value."},
+    "M3": {"purpose": "At battery 50, P4 keeps P1's minimum-energy plan around the volatile corridor D–F.",
+           "navigation": "B > CH > G > F, recharging at CH first only when the first corridor costs 10 (then "
+                         "B > CH +R > D > F): energy 43.5, 3.5 expected actions, 0.5 recharges. The P1 planner "
+                         "returns a policy with the same energy."},
+    "M4": {"purpose": "P4 keeps P1's risky diagonal (success 0.97) and its cheap approach: energy 33.07 against "
+                      "53.44 for P1's most expensive optimal policy.",
+           "navigation": "A > B > CH > CH2 (diagonal). The P1 planner returns the same route."},
+    "M5": {"purpose": "Two targets with a necessary recharge: P4 keeps the diagonal and the cheap corridors to A, "
+                      "41 energy units below P1's most expensive optimal policy.",
+           "navigation": "CH2 > CH (diagonal) +R > B > A > B > CH: energy 46.34, 5.85 expected actions, 0.97 "
+                         "recharges. The P1 planner returns a policy with the same energy."},
+}
+
+FINDINGS_P4 = [
+    ("p4_success_variable", "Success varies within P4's set",
+     "P4's optimal set contains policies with different success probabilities", "p4_success_variable"),
+    ("p4_energy_variable", "Energy varies within P4's set",
+     "P4's optimal set contains policies with different expected energy (impossible by definition)",
+     "p4_energy_variable"),
+    ("p4_actions_variable", "Actions vary", "P4's expected actions are not fixed", "p4_actions_variable"),
+    ("p4_recharges_variable", "Recharges vary", "P4's expected recharges are not fixed", "p4_recharges_variable"),
+    ("p4_energy_actions_tradeoff", "Trade-off: min energy vs min actions",
+     "no P4 policy attains both the minimum energy and the minimum expected actions of P4's set",
+     "p4_energy_actions_tradeoff"),
+    ("p4_energy_success_tradeoff", "Trade-off: min energy vs max success",
+     "no P4 policy attains both the minimum energy and the maximum success of P4's set",
+     "p4_energy_success_tradeoff"),
+    ("p4_recharges", "Some P4 policy recharges", "P4's maximum expected recharges are positive", "p4_recharges"),
+    ("p4_necessary_recharges", "Every P4 policy recharges", "P4's minimum expected recharges are positive",
+     "p4_necessary_recharges"),
+    ("p4_success_below_one", "P4 accepts a failure risk",
+     "P4's maximum success over its set is below 1 (whether the risk is avoidable is not assessed here)",
+     "p4_success_below_one"),
+    ("p4_bounded", "P4 bounded in every metric", "no metric is unbounded over P4's set", "p4_bounded"),
+    ("p4_saves_vs_p1_returned", "P4 saves energy vs P1's returned policy",
+     "P4's energy is below that of the policy the P1 planner returns (relative tolerance 1e-6)",
+     "p4_saves_vs_p1_returned"),
+    ("p4_saves_material_vs_p1_returned", "Material saving vs P1's returned policy",
+     "the saving against P1's returned policy is >= 1 unit and >= 2% of that policy's energy",
+     "p4_saves_material_vs_p1_returned"),
+    ("p1_returned_energy_optimal", "P1's returned policy is already energy-optimal",
+     "the policy the P1 planner returns has P4's (minimum) energy", "p1_returned_energy_optimal"),
+    ("p4_saves_vs_p1_worst", "P4 saves energy vs P1's worst optimal policy",
+     "P4's energy is below the maximum energy over P1's optimal set", "p4_saves_vs_p1_worst"),
+    ("p4_saves_material_vs_p1_worst", "Material saving vs P1's worst optimal policy",
+     "the saving against P1's most expensive optimal policy is >= 1 unit and >= 2% of its energy",
+     "p4_saves_material_vs_p1_worst"),
+    ("p4_success_differs_p1_returned", "Success differs from P1's returned policy",
+     "P4's success probability differs from that of the policy the P1 planner returns",
+     "p4_success_differs_p1_returned"),
+]
+PREVALENCE_P4 = ["p4_saves_vs_p1_worst", "p4_saves_material_vs_p1_worst", "p4_saves_vs_p1_returned",
+                 "p4_saves_material_vs_p1_returned", "p1_returned_energy_optimal", "p4_success_variable",
+                 "p4_actions_variable", "p4_recharges_variable", "p4_energy_actions_tradeoff",
+                 "p4_recharges", "p4_necessary_recharges", "p4_success_below_one"]
+BREAKDOWN_P4 = [f[0] for f in FINDINGS_P4]
+HEADLINE_P4 = [("p4_saves_material_vs_p1_worst", "Material saving vs P1's worst", BLUE),
+               ("p4_saves_material_vs_p1_returned", "Material saving vs P1's returned policy", ORANGE),
+               ("p4_necessary_recharges", "Every P4 policy recharges", AQUA)]
+MAGNITUDES_P4 = [("p4_saving_vs_p1_worst", "Energy saved vs P1's worst optimal policy (energy units)",
+                  "p4_saves_vs_p1_worst"),
+                 ("p4_saving_vs_p1_worst_pct", "Energy saved vs P1's worst optimal policy (% of its energy)",
+                  "p4_saves_vs_p1_worst"),
+                 ("p4_saving_vs_p1_returned", "Energy saved vs P1's returned policy (energy units)",
+                  "p4_saves_vs_p1_returned"),
+                 ("p4_saving_vs_p1_returned_pct", "Energy saved vs P1's returned policy (% of its energy)",
+                  "p4_saves_vs_p1_returned"),
+                 ("p4_actions_spread", "Expected-actions spread within P4's set (max - min)", "p4_actions_variable")]
+SPREAD_MEDIAN_P4 = ("p4_saving_vs_p1_worst_pct", "p4_saves_vs_p1_worst")
+MAG_PLOT_P4 = [("p4_saving_vs_p1_worst_pct", "Energy saved vs P1's worst optimal policy (% of its energy)", BLUE,
+                "Saving vs P1's worst", "%", "P4 never saves energy\nagainst P1's worst", list(range(0, 105, 5))),
+               ("p4_saving_vs_p1_returned_pct", "Energy saved vs P1's returned policy (% of its energy)", ORANGE,
+                "Saving vs P1's returned policy", "%", "P1's returned policy is always\nenergy-optimal",
+                list(range(0, 105, 5)))]
+
+# P3-specific descriptions of the five missions (P3's set = P2's minimum-energy policies)
+NOTES_P3 = {
+    "M1": {"purpose": "P3 keeps P2's safe detour around the risky diagonal (success 1) and its minimum energy; "
+                      "the P2 planner's policy already has it.",
+           "navigation": "CH > G > CH2 (22 + 8 = 30, two moves, success 1). Recharging at the full charger CH "
+                         "before leaving is a zero-energy loop, so actions and recharges stay unbounded over P3's "
+                         "set; the planner never takes it."},
+    "M2": {"purpose": "P3 removes the 45-unit routes and the charger round trips that P2 allows: energy is fixed at "
+                      "24 (the P2 planner returns E > C > B > A, 45).",
+           "navigation": "E > CH > B > A (8 + 8 + 8 = 24). The LP vertex recharges at CH when it arrives with 90 "
+                         "(a zero-energy recharge that leaves the energy unchanged): 3.5 expected actions, 0.5 "
+                         "recharges, against P3's minimum of 3 actions."},
+    "M3": {"purpose": "At battery 50 the only minimum-energy way through the volatile corridor D–F recharges first: "
+                      "every P3 policy recharges (P2's returned policy consumes 49).",
+           "navigation": "B > CH +R > D > F (energy 42 in expectation, four actions, one recharge, success 1)."},
+    "M4": {"purpose": "P3 keeps P2's safe approach (success 1, no diagonal) at its minimum energy, 21 units below "
+                      "the P2 planner's policy.",
+           "navigation": "A > B > CH > G > CH2 or A > B > CH > E > CH2 (46). The LP vertex recharges at CH when it "
+                         "arrives with 88 (zero energy): 4.25 expected actions, 0.25 recharges."},
+    "M5": {"purpose": "Two targets with a necessary recharge: P3 recharges once at CH2, avoids the diagonal and "
+                      "consumes 62, 21 units below the P2 planner's policy.",
+           "navigation": "CH2 +R > G > CH > B > A > B > CH (62, seven actions, one recharge, success 1)."},
+}
+
+FINDINGS_P3 = [
+    ("p3_success_variable", "Success varies within P3's set",
+     "P3's optimal set contains policies with different success probabilities (impossible: success = V2)",
+     "p3_success_variable"),
+    ("p3_energy_variable", "Energy varies within P3's set",
+     "P3's optimal set contains policies with different expected energy (impossible by definition)",
+     "p3_energy_variable"),
+    ("p3_actions_variable", "Actions vary", "P3's expected actions are not fixed", "p3_actions_variable"),
+    ("p3_actions_unbounded", "Actions unbounded", "P3's expected actions have no finite maximum",
+     "p3_actions_unbounded"),
+    ("p3_recharges_variable", "Recharges vary", "P3's expected recharges are not fixed", "p3_recharges_variable"),
+    ("p3_recharges_unbounded", "Recharges unbounded", "P3's expected recharges have no finite maximum",
+     "p3_recharges_unbounded"),
+    ("p3_energy_unbounded", "Energy unbounded", "P3's expected energy has no finite maximum (impossible: fixed)",
+     "p3_energy_unbounded"),
+    ("p3_end_component", "Loops in P3's set", "P3's set has an end component", "p3_end_component"),
+    ("p3_free_self_loop_exists", "Recharge at a full charger available",
+     "P3's set contains the zero-energy self-loop of recharging at a full charger", "p3_free_self_loop_exists"),
+    ("p3_zero_energy_loop_exists", "Other zero-energy loop available",
+     "P3's set contains a zero-energy end component other than a full-charger recharge",
+     "p3_zero_energy_loop_exists"),
+    ("p3_energy_cycle_exists", "Energy-consuming loop available",
+     "P3's set contains an energy-consuming end component (impossible: it would raise the energy)",
+     "p3_energy_cycle_exists"),
+    ("p3_actions_unbounded_by_free_loop", "Actions unbounded by a full-charger recharge",
+     "P3's actions are unbounded and recharging at a full charger is responsible",
+     "p3_actions_unbounded_by_free_loop"),
+    ("p3_energy_actions_tradeoff", "Trade-off: min energy vs min actions",
+     "no P3 policy attains both the minimum energy and the minimum expected actions of P3's set "
+     "(impossible: every P3 policy has minimum energy)", "p3_energy_actions_tradeoff"),
+    ("p3_recharges", "Some P3 policy recharges", "P3's maximum expected recharges are positive", "p3_recharges"),
+    ("p3_necessary_recharges", "Every P3 policy recharges", "P3's minimum expected recharges are positive",
+     "p3_necessary_recharges"),
+    ("p3_success_below_one", "Failure risk unavoidable",
+     "V2(x0) < 1: the maximum success probability over all policies is below 1", "p3_success_below_one"),
+    ("p3_disc_variable", "Discounted value varies",
+     f"the reporting discounted value (γ = {GAMMA}) is not fixed over P3's set", "p3_disc_variable"),
+    ("p3_disc_inf_zero", "Discounted value approaches 0",
+     "the infimum of the discounted value over P3's set is 0 (arbitrary zero-energy delays are optimal)",
+     "p3_disc_inf_zero"),
+    ("p3_bounded", "P3 bounded in every metric", "no metric is unbounded over P3's set", "p3_bounded"),
+    ("p3_saves_vs_p2_returned", "P3 saves energy vs P2's returned policy",
+     "P3's energy is below that of the policy the P2 planner returns (relative tolerance 1e-6)",
+     "p3_saves_vs_p2_returned"),
+    ("p3_saves_material_vs_p2_returned", "Material saving vs P2's returned policy",
+     "the saving against P2's returned policy is >= 1 unit and >= 2% of that policy's energy",
+     "p3_saves_material_vs_p2_returned"),
+    ("p2_returned_energy_optimal", "P2's returned policy is already energy-optimal",
+     "the policy the P2 planner returns has P3's (minimum) energy", "p2_returned_energy_optimal"),
+    ("p2_set_energy_unbounded", "P2's energy unbounded",
+     "the expected energy is unbounded over P2's optimal set (P3 fixes it)", "p2_set_energy_unbounded"),
+    ("p3_saves_vs_p2_worst", "P3 saves energy vs P2's worst optimal policy",
+     "P3's energy is below the supremum of the energy over P2's optimal set", "p3_saves_vs_p2_worst"),
+    ("p3_success_differs_p2_returned", "Success differs from P2's returned policy",
+     "P3's success probability differs from that of the policy the P2 planner returns (impossible: both V2)",
+     "p3_success_differs_p2_returned"),
+]
+PREVALENCE_P3 = ["p3_saves_vs_p2_returned", "p3_saves_material_vs_p2_returned", "p2_returned_energy_optimal",
+                 "p2_set_energy_unbounded", "p3_actions_variable", "p3_actions_unbounded",
+                 "p3_actions_unbounded_by_free_loop", "p3_recharges", "p3_necessary_recharges",
+                 "p3_success_below_one", "p3_disc_inf_zero", "p3_bounded"]
+BREAKDOWN_P3 = [f[0] for f in FINDINGS_P3]
+HEADLINE_P3 = [("p3_saves_material_vs_p2_returned", "Material saving vs P2's returned policy", BLUE),
+               ("p3_actions_unbounded", "Actions unbounded (free recharge)", ORANGE),
+               ("p3_necessary_recharges", "Every P3 policy recharges", AQUA)]
+MAGNITUDES_P3 = [("p3_saving_vs_p2_returned", "Energy saved vs P2's returned policy (energy units)",
+                  "p3_saves_vs_p2_returned"),
+                 ("p3_saving_vs_p2_returned_pct", "Energy saved vs P2's returned policy (% of its energy)",
+                  "p3_saves_vs_p2_returned"),
+                 ("p3_saving_vs_p2_worst_bounded", "Energy saved vs P2's worst optimal policy, where P2's energy "
+                  "is bounded (energy units)", "p3_saves_vs_p2_worst"),
+                 ("p3_actions_spread", "Bounded expected-actions spread within P3's set (max - min)",
+                  "p3_actions_variable_bounded"),
+                 ("p3_max_success", "Maximum success probability V2(x0), where below 1", "p3_success_below_one")]
+SPREAD_MEDIAN_P3 = ("p3_saving_vs_p2_returned_pct", "p3_saves_vs_p2_returned")
+MAG_PLOT_P3 = [("p3_saving_vs_p2_returned_pct", "Energy saved vs P2's returned policy (% of its energy)", BLUE,
+                "Saving vs P2's returned policy", "%", "P2's returned policy is always\nenergy-optimal",
+                list(range(0, 105, 5))),
+               ("p3_actions_spread", "P3 max − min expected actions (bounded ranges)", ORANGE,
+                "Bounded actions spread", "", "actions never vary within\na bounded range", 20)]
+
 NOTES = NOTES_P1
 FINDINGS = FINDINGS_P1
 PREVALENCE = PREVALENCE_P1
@@ -342,7 +533,8 @@ def range_row(mid: str, formula: str, loc: str, battery: int, s, capacity: int =
 
 
 def tradeoff_ranges(out: Path, mc_root: Path) -> list[dict]:
-    return tradeoff_ranges_p2(out, mc_root) if PLANNER == "P2" else tradeoff_ranges_p1(out, mc_root)
+    return {"P1": tradeoff_ranges_p1, "P2": tradeoff_ranges_p2, "P3": tradeoff_ranges_p3,
+            "P4": tradeoff_ranges_p4}[PLANNER](out, mc_root)
 
 
 def mc_cross_check(rows: list[dict], mc_root: Path) -> int:
@@ -528,6 +720,194 @@ def tradeoff_ranges_p2(out: Path, mc_root: Path) -> list[dict]:
     return rows
 
 
+def tradeoff_ranges_p3(out: Path, mc_root: Path) -> list[dict]:
+    import numpy as np
+    from robot_env import RobotMDP, State, load_config
+    from robot_env.planners.p2_undiscounted_reachability import plan
+    from robot_env.planners.p3_energy_undiscounted_reachability import plan_reachability_energy_from
+    from robot_env.planners.base import policy_energy
+    from robot_env.analysis.exact_metrics import analyze
+    from robot_env.analysis.policy_sets import analyze_optimal_set
+    from robot_env.solvers.occupancy import ExtraRow, solve_occupancy_lp, success_coefficients
+
+    mdp = RobotMDP(load_config(str(CONFIG)))
+    rows = []
+    md = ["# Theoretical trade-off ranges: five selected missions (P3, reward-based formulation)", "",
+          "Exact ranges of the five metrics over P3's full set of optimal stationary (randomized) policies, "
+          "infinite horizon (`robot_env/analysis/policy_sets.py`, `analyze_optimal_set`). Environment "
+          "`grid_onediag.yaml`. These are the missions of the Monte Carlo experiments "
+          "(`evaluations/planners/P3/exp3_montecarlo/`).", "",
+          "**Formulation.** P3 keeps P2's maximum success probability V2 (reward R = 1 on entering the accepting "
+          "set, zero terminal values, γ = 1) and, among those policies, minimizes the expected total energy from "
+          "x₀: an LP over the undiscounted occupation measure with flow conservation from x₀, restricted to P2's "
+          "certified optimal actions A*_u = A2. A finite feasible occupation measure excludes policies that stay "
+          "forever in a loop, so the LP's feasible points are exactly the reachability-optimal terminating "
+          "policies. P3's optimal set is the set of the LP's optimal solutions, i.e. P2's minimum-energy "
+          "policies; the planner's policy is the normalized optimal occupation measure (P2's action on states "
+          "with zero occupation).", "",
+          f"**Discounted value.** Reported with γ = {GAMMA} for comparison with P1: E[γ^(T−1) 1{{success}}]. P3 "
+          "does not optimize it.", "",
+          "**Notation.** A single value: the metric is the same for every optimal policy. `[a, b]`: both bounds "
+          "attained. `(a, …`: infimum approached but not attained. `…, ∞)`: unbounded (the end components "
+          "responsible are classified as `energy_cycle`, `zero_energy` or `free_self_loop`).", "",
+          "**Comparison with P2.** `P2 returned` is the energy of the policy the P2 planner returns; `P2 set` is "
+          "the energy range over P2's whole optimal set. P3's energy equals P2's minimum energy by construction.",
+          "",
+          "**Independent check.** `indep_lp` is the minimum expected energy over the occupancy measures of all "
+          "terminating policies from x₀ with success ≥ V2(x₀) − 1e-9 (every action allowed; neither V2's action "
+          "set nor value iteration is used); it must agree with P3's LP within |λ|·1e-9 (λ: the success row's "
+          "dual).", ""]
+    for mid, formula, loc, battery in MC_MISSIONS:
+        p2 = plan(formula, mdp)
+        x0 = p2.lift(State(loc, battery))
+        if p2.is_terminal(x0) or not p2.is_feasible(x0):
+            raise RuntimeError(f"{mid}: initial state is not comparative")
+        p3 = plan_reachability_energy_from(p2, x0)
+        s = analyze_optimal_set(p3, State(loc, battery), GAMMA)["P3"]
+        s2 = analyze_optimal_set(p2, State(loc, battery), GAMMA)["P2"]
+        if not s.mask.separated:
+            raise RuntimeError(f"{mid}: P3 mask not certified")
+        c = p2._c
+        v2 = p2.policy_value(x0)
+        ind = solve_occupancy_lp(c, c.index[x0], np.ones(c.num_pairs, dtype=bool), c.pair_energy, "min",
+                                 extra=(ExtraRow("success", success_coefficients(c), ">=", v2 - 1e-9),))
+        lam = abs(ind.extra_duals["success"])
+        if not -1e-6 <= p3.lp.objective - ind.objective <= lam * 1e-9 + 1e-6:
+            raise RuntimeError(f"{mid}: P3 LP {p3.lp.objective} vs independent LP {ind.objective}")
+        a = analyze(p3.as_policy(), State(loc, battery), GAMMA)
+        e2, e3 = policy_energy(p2, x0).expected_energy, p3.expected_energy(x0)
+        extra = {"V2": v2, "lp_objective": p3.lp.objective, "lp_split_states": p3.lp.split_states,
+                 "lp_occupied_states": p3.lp.occupied_states, "indep_lp": ind.objective,
+                 "indep_lp_success_dual": lam, "planner_energy": e3, "planner_actions": a.expected_actions,
+                 "planner_recharges": a.expected_recharges, "planner_discounted": a.discounted_value,
+                 "P2_returned_energy": e2, "P2_set_energy_lo": s2.ranges["energy"].lower,
+                 "P2_set_energy_hi": s2.ranges["energy"].upper, "saving_vs_P2_returned": max(0.0, e2 - e3)}
+        for k, v in (("lp_objective", p3.lp.objective), ("P2_set_energy_lo", extra["P2_set_energy_lo"])):
+            if not close(v, s.ranges["energy"].lower, 1e-6):
+                raise RuntimeError(f"{mid}: P3 energy {s.ranges['energy'].lower} != {k} {v}")
+        row = range_row(mid, formula, loc, battery, s, mdp.capacity, extra=extra)
+        rows.append(row)
+        md += [f"## {mid}: `{formula}` from ({loc}, {battery})", "", NOTES[mid]["purpose"], "",
+               "| Metric | P3 |", "|---|---|"]
+        md += [f"| {METRIC_NAME[m]} | {row[f'{m}_range']} |" for m in METRICS]
+        unb = [m for m in METRICS if row[f"{m}_upper_status"] == "unbounded"]
+        mech = sorted({k for m in unb for k in row[f"{m}_unbounded_by"].split("+") if k})
+        ecs = ", ".join(f"{row[f'ec_{k}']} {k}" for k in ("energy_cycle", "zero_energy", "free_self_loop")
+                        if row[f"ec_{k}"])
+        md += ["", f"V2(x₀) = {g(v2, 6)}. Energy: P3 {g(e3)} (LP {g(p3.lp.objective)}, independent LP "
+               f"{g(ind.objective)}); P2 returned {g(e2)} (saving {g(extra['saving_vs_P2_returned'])}); P2 set "
+               f"{s2.ranges['energy'].text()}.",
+               f"End components in P3's set: {row['end_components']}" + (f" ({ecs})" if ecs else "") + ". "
+               + ("Unbounded: " + ", ".join(METRIC_NAME[m].lower() for m in unb) + ", by "
+                  + " and ".join(MECH_DOC[k] for k in mech) + "." if unb else "All metrics bounded."),
+               f"Planner policy (normalized LP vertex, deterministic on all {p3.lp.occupied_states} occupied "
+               f"states): energy {g(e3)}, {g(a.expected_actions)} expected actions, {g(a.expected_recharges)} "
+               f"recharges, discounted value {g(a.discounted_value)}.", "",
+               f"*Behaviour.* {NOTES[mid]['navigation']}", ""]
+    checked = mc_cross_check(rows, mc_root)
+    fixed = [m for m in METRICS if all(r[f"{m}_range"][:1].isdigit() for r in rows)]
+    var = {m: [r["mission"] for r in rows if not r[f"{m}_range"][:1].isdigit()] for m in METRICS}
+    md += ["## Across the five missions", "",
+           "- **Fixed over P3's set in every mission:** " + (", ".join(METRIC_NAME[m].lower() for m in fixed)
+                                                             or "none") + ".",
+           "- **Varying:** " + "; ".join(f"{METRIC_NAME[m].lower()} in {', '.join(var[m])}"
+                                         for m in METRICS if var[m]) + ".",
+           "- **Why actions stay unbounded.** Recharging at a full charger consumes no energy and keeps the "
+           "success probability, so a P3 policy may repeat it any number of times before leaving (an end "
+           "component of zero energy). Energy-consuming loops (charger round trips), which make P2's energy "
+           "unbounded, are excluded by the energy minimization.",
+           "- **Energy saved against the policy the P2 planner returns:** "
+           + ", ".join(f"{r['mission']}: {g(r['saving_vs_P2_returned'])}" for r in rows) + ".",
+           "- **P2's energy range:** " + ", ".join(f"{r['mission']}: [{g(r['P2_set_energy_lo'])}, "
+                                                   f"{g(r['P2_set_energy_hi'])}" + (")" if r['P2_set_energy_hi'] == math.inf else "]")
+                                                   for r in rows) + ".",
+           "", f"**Numerical certification.** All {len(rows)} P3 sets are certified (`certified = True`): the "
+           "minimum-energy face is separated (excluded actions have reduced cost above 1,000 times the tolerance), "
+           "on top of P2's certified A2. P3's energy equals the LP optimum, P2's minimum energy and the "
+           "independent success-constrained LP in every mission. "
+           + (f"Ranges agree with the Monte Carlo theory files of {checked} missions." if checked else
+              "Monte Carlo theory files not produced yet (cross-checked when they are)."), ""]
+    out.mkdir(parents=True, exist_ok=True)
+    write_csv(out / "summary.csv", rows)
+    (out / "RESULTS.md").write_text("\n".join(md))
+    return rows
+
+
+def tradeoff_ranges_p4(out: Path, mc_root: Path) -> list[dict]:
+    from robot_env import RobotMDP, State, load_config
+    from robot_env.planners.p1_discounted_reachability import plan
+    from robot_env.planners.p4_energy_discounted_reachability import plan_energy_from
+    from robot_env.analysis.policy_sets import analyze_optimal_set
+
+    mdp = RobotMDP(load_config(str(CONFIG)))
+    rows = []
+    md = ["# Theoretical trade-off ranges: five selected missions (P4, reward-based formulation)", "",
+          "Exact ranges of the five metrics over P4's full set of optimal stationary (randomized) policies, "
+          "infinite horizon (`robot_env/analysis/policy_sets.py`, `analyze_optimal_set`). Environment "
+          f"`grid_onediag.yaml`, discount γ = {GAMMA}. These are the missions of the Monte Carlo experiments "
+          "(`evaluations/planners/P4/exp3_montecarlo/`).", "",
+          "**Formulation.** P4 keeps P1's optimal discounted reachability V* (reward R = 1 on entering the "
+          "accepting set, zero terminal values) and, among those policies, minimizes the expected total energy "
+          "from x₀: an LP over the undiscounted occupation measure, restricted to P1's certified optimal actions "
+          "A*_d. γ enters only through V* and A*_d. P4's optimal set is the set of the LP's optimal solutions, "
+          "i.e. P1's minimum-energy policies; the planner's policy is the normalized optimal occupation measure.",
+          "",
+          "**Notation.** A single value: the metric is the same for every optimal policy. `[a, b]`: both bounds "
+          "attained by some optimal policy.", "",
+          "**Comparison with P1.** `P1 returned` is the energy of the policy the P1 planner returns (its greedy "
+          "tie-break); `P1 set` is the energy range over P1's whole optimal set. P4's energy equals P1's minimum "
+          "energy by construction; the savings are the differences.", ""]
+    for mid, formula, loc, battery in MC_MISSIONS:
+        p1 = plan(formula, mdp, GAMMA)
+        x0 = p1.lift(State(loc, battery))
+        if p1.is_terminal(x0) or not p1.is_feasible(x0):
+            raise RuntimeError(f"{mid}: initial state is not comparative")
+        p4 = plan_energy_from(p1, x0)
+        s = analyze_optimal_set(p4, State(loc, battery), GAMMA)["P4"]
+        s1 = analyze_optimal_set(p1, State(loc, battery), GAMMA)["P1"]
+        if not s.mask.separated:
+            raise RuntimeError(f"{mid}: P4 mask not certified")
+        e1, e4 = p4.reference_energy.expected_energy, p4.energy.expected_energy
+        extra = {"V_star": p1.policy_value(x0), "lp_objective": p4.lp.objective, "lp_split_states": p4.lp.split_states,
+                 "planner_energy": e4, "P1_returned_energy": e1,
+                 "P1_set_energy_lo": s1.ranges["energy"].lower, "P1_set_energy_hi": s1.ranges["energy"].upper,
+                 "saving_vs_P1_returned": max(0.0, e1 - e4),
+                 "saving_vs_P1_worst": max(0.0, s1.ranges["energy"].upper - e4)}
+        for k, v in (("lp_objective", p4.lp.objective), ("P1_set_energy_lo", extra["P1_set_energy_lo"])):
+            if not close(v, s.ranges["energy"].lower, 1e-6):
+                raise RuntimeError(f"{mid}: P4 energy {s.ranges['energy'].lower} != {k} {v}")
+        row = range_row(mid, formula, loc, battery, s, mdp.capacity)
+        row.update(extra)
+        rows.append(row)
+        md += [f"## {mid}: `{formula}` from ({loc}, {battery})", "", NOTES[mid]["purpose"], "",
+               "| Metric | P4 |", "|---|---|"]
+        md += [f"| {METRIC_NAME[m]} | {row[f'{m}_range']} |" for m in METRICS]
+        md += ["", f"Energy: P4 {g(e4)}; P1 returned {g(e1)} (saving {g(extra['saving_vs_P1_returned'])}); P1 set "
+               f"{s1.ranges['energy'].text()} (saving against the worst {g(extra['saving_vs_P1_worst'])}). "
+               f"LP optimum {g(p4.lp.objective)}; normalized policy deterministic on all "
+               f"{p4.lp.occupied_states} occupied states.", "",
+               f"*Behaviour.* {NOTES[mid]['navigation']}", ""]
+    checked = mc_cross_check(rows, mc_root)
+    fixed = [m for m in METRICS if all(r[f"{m}_range"][:1] not in "[(" for r in rows)]
+    md += ["## Across the five missions", "",
+           "- **Fixed over P4's set in every mission:** " + (", ".join(METRIC_NAME[m].lower() for m in fixed) or "none")
+           + ": every P4 optimal policy has the same metrics, so P4 determines the behaviour that P1 left open.",
+           "- **Energy saved against P1's worst optimal policy:** "
+           + ", ".join(f"{r['mission']}: {g(r['saving_vs_P1_worst'])}" for r in rows) + ".",
+           "- **Energy saved against the policy the P1 planner returns:** "
+           + ", ".join(f"{r['mission']}: {g(r['saving_vs_P1_returned'])}" for r in rows)
+           + " (P1's tie-break happens to pick a minimum-energy policy wherever the saving is 0).",
+           "", f"**Numerical certification.** All {len(rows)} P4 sets are certified (`certified = True`): the "
+           "minimum-energy face is separated (excluded actions have reduced cost above 1,000 times the tolerance), "
+           "on top of P1's certified A*_d. P4's energy equals the LP optimum and P1's minimum energy in every "
+           "mission. " + (f"Ranges agree with the Monte Carlo theory files of {checked} missions." if checked else
+                          "Monte Carlo theory files not produced yet (cross-checked when they are)."), ""]
+    out.mkdir(parents=True, exist_ok=True)
+    write_csv(out / "summary.csv", rows)
+    (out / "RESULTS.md").write_text("\n".join(md))
+    return rows
+
+
 # ------------------------------------------------------------------ part 2: global statistics
 def derived(r: dict) -> dict:
     out = {f[0]: b(r[f[3]]) for f in FINDINGS}
@@ -539,6 +919,20 @@ def derived(r: dict) -> dict:
         out["p2_actions_spread"] = num(r["p2_actions_spread"])
         out["p2_energy_actions_gap"] = float(r["p2_energy_actions_gap"])
         out["p2_max_success"] = float(r["V2"])
+        return out
+    if PLANNER == "P3":
+        out["p3_actions_variable_bounded"] = b(r["p3_actions_variable_bounded"])
+        out["p3_saving_vs_p2_returned"] = float(r["p3_saving_vs_p2_returned"])
+        out["p3_saving_vs_p2_returned_pct"] = 100.0 * float(r["p3_saving_vs_p2_returned_rel"])
+        out["p3_saving_vs_p2_worst_bounded"] = num(r["p3_saving_vs_p2_worst_bounded"])
+        out["p3_actions_spread"] = num(r["p3_actions_spread"])
+        out["p3_max_success"] = float(r["V2"])
+        return out
+    if PLANNER == "P4":
+        for key in ("returned", "worst"):
+            out[f"p4_saving_vs_p1_{key}"] = float(r[f"p4_saving_vs_p1_{key}"])
+            out[f"p4_saving_vs_p1_{key}_pct"] = 100.0 * float(r[f"p4_saving_vs_p1_{key}_rel"])
+        out["p4_actions_spread"] = float(r["p4_actions_spread"])
         return out
     out["p1_energy_spread"] = float(r["p1_energy_spread"])
     out["p1_energy_spread_pct"] = 100.0 * float(r["p1_energy_spread_rel"])
@@ -557,8 +951,18 @@ def standard_row(r: dict) -> dict:
     if PLANNER == "P2":
         for k in ("V2", "V2_lp", "V2_lp_gap"):
             out[k] = num(r[k]) if comp else ""
+    elif PLANNER == "P3":
+        for k in ("V2", "P3_lp_objective", "P3_planner_energy", "P3_lp_occupied_states", "P3_lp_split_states",
+                  "P3_lp_zero_cost_support", "P3_indep_lp_objective", "P3_indep_lp_success_dual",
+                  "P3_indep_lp_gap", "P2_returned_energy", "P2_returned_success", "P2_set_energy_lo",
+                  "P2_set_energy_hi"):
+            out[k] = num(r[k]) if comp else ""
     else:
         out["V_star"] = num(r["V_star"]) if comp else ""
+    if PLANNER == "P4":
+        for k in ("P4_lp_objective", "P4_planner_energy", "P1_returned_energy", "P1_returned_success",
+                  "P1_set_energy_lo", "P1_set_energy_hi"):
+            out[k] = num(r[k]) if comp else ""
     for s in SETS:
         for m in METRICS:
             out[f"{s}_{m}_range"] = r[f"{s}_{m}"] if comp else ""
@@ -571,7 +975,7 @@ def standard_row(r: dict) -> dict:
         out[f"{s}_mask_min_excluded_gap"] = r[f"{s}_mask_min_excluded_gap"] if comp else ""
         out[f"{s}_mask_max_included_deficit"] = r[f"{s}_mask_max_included_deficit"] if comp else ""
         out[f"{s}_end_components"] = r[f"{s}_end_components"] if comp else ""
-        if PLANNER == "P2":
+        if PLANNER in ("P2", "P3"):
             for kind in ("free_self_loop", "zero_energy", "energy_cycle"):
                 out[f"{s}_ec_{kind}"] = r[f"{s}_ec_{kind}"] if comp else ""
         out[f"{s}_minE_actions_min"] = num(r[f"{s}_minE_actions_min"]) if comp else ""
@@ -610,6 +1014,14 @@ def global_stats(raw: list[dict]) -> tuple[list[dict], dict]:
         rows.append({"id": "v2_lp_check", "finding": "V2 = independent max-success LP",
                      "description": "the certified V2(x0) equals the maximum success over the occupancy measures "
                                     "of all terminating policies (|gap| <= 1e-9)",
+                     "count": k, "denominator": n_comp, "percent": pct(k, n_comp)})
+    if PLANNER == "P3":
+        k = sum(float(r["P3_indep_lp_gap"]) <= float(r["P3_indep_lp_success_dual"]) * 1e-9
+                + 1e-6 * max(1.0, float(r["P3_lp_objective"])) for r in comp)
+        rows.append({"id": "p3_indep_lp_check", "finding": "P3 LP = independent success-constrained LP",
+                     "description": "P3's LP optimum agrees with the minimum energy over the occupancy measures of "
+                                    "all terminating policies with success >= V2 - 1e-9 (every action allowed), "
+                                    "within |lambda| 1e-9",
                      "count": k, "denominator": n_comp, "percent": pct(k, n_comp)})
     for fid, label, desc, _ in FINDINGS:
         k = sum(d[id(r)][fid] for r in comp)
@@ -773,7 +1185,8 @@ def plots(summary: list[dict], br: list[dict], ctx: dict, folder: Path) -> None:
 
 # ------------------------------------------------------------------ RESULTS.md (part 2)
 def results_md(summary: list[dict], br: list[dict], ctx: dict, raw: list[dict], out: Path, checked: int) -> None:
-    (results_md_p2 if PLANNER == "P2" else results_md_p1)(summary, br, ctx, raw, out, checked)
+    {"P1": results_md_p1, "P2": results_md_p2, "P3": results_md_p3,
+     "P4": results_md_p4}[PLANNER](summary, br, ctx, raw, out, checked)
 
 
 def results_md_p1(summary: list[dict], br: list[dict], ctx: dict, raw: list[dict], out: Path, checked: int) -> None:
@@ -982,6 +1395,243 @@ def results_md_p2(summary: list[dict], br: list[dict], ctx: dict, raw: list[dict
     (out / "RESULTS.md").write_text("\n".join(md))
 
 
+def results_md_p3(summary: list[dict], br: list[dict], ctx: dict, raw: list[dict], out: Path, checked: int) -> None:
+    by_id = {r["id"]: r for r in summary}
+    n_formulas = {f: len({r["formula"] for r in raw if r["family"] == f}) for f in FAMILIES}
+    n_comp = len(ctx["comp"])
+    errors = [r for r in raw if r["status"] == "error"]
+    splits = sum(int(r["P3_lp_split_states"]) > 0 for r in ctx["comp"])
+    zero_supp = sum(int(r["P3_lp_zero_cost_support"]) > 0 for r in ctx["comp"])
+    gaps = [float(r["P3_indep_lp_gap"]) for r in ctx["comp"]]
+    unc = [r for r in ctx["comp"] if not b(r["all_certain"])]
+    own = {"p3_saves", "p2_returned", "p2_set", "p3_success_differs"}
+
+    def line(i):
+        r = by_id[i]
+        return f"| {r['finding']} | {r['count']:,} / {r['denominator']:,} | {r['percent']:.1f}% |"
+
+    def p(i):
+        return f"{by_id[i]['percent']:.1f}%"
+
+    def n(i):
+        return f"{by_id[i]['count']:,}"
+
+    def mag(i):
+        r = by_id[i]
+        return (f"median {g(r['median'], 3)}, 90th percentile {g(r['p90'], 3)}, max {g(r['max'], 3)}"
+                if r["count"] else "no such scenario")
+
+    md = ["# Global theoretical scenario analysis (P3, reward-based formulation)", "",
+          f"All {len(raw):,} scenarios of the optimal policy-set search: environment `grid_onediag.yaml`, "
+          f"{sum(n_formulas.values())} LTL formulas × 9 initial locations × 4 initial battery levels (25, 50, 75, 100). "
+          "For each scenario, the exact range of each metric over P3's set of optimal stationary (randomized) "
+          "policies (undiscounted, infinite horizon; no simulation), and P3's energy against P2's. Raw source: "
+          "`evaluations/planners/P3/exp2_scenario_analysis/raw_search/`.", "",
+          "**Formulation.** P3 keeps P2's maximum success probability V2 (γ = 1) and minimizes the expected total "
+          "energy from x₀ over the undiscounted occupation measures with flow conservation, restricted to P2's "
+          "certified optimal actions A2. A finite occupation measure excludes never-ending loops, so the LP ranges "
+          "exactly over the reachability-optimal terminating policies. Its optimal set is P2's minimum-energy face; "
+          "its policy is the normalized optimal occupation measure (computed per scenario from x₀). The discounted "
+          f"metric is reported at γ = {GAMMA} for comparison with P1; P3 does not optimize it.",
+          "", "| Family | Template | Formulas |", "|---|---|---|"]
+    md += [f"| {f} | `{FAMILY_DOC[f]}` | {n_formulas[f]} |" for f in FAMILIES]
+    md += ["", "## Scenario status", "", "| Status | Scenarios | Share |", "|---|---|---|"]
+    md += [line(f"status_{s}") for s in STATUSES]
+    md += ["", "Initially satisfied, initially violated and infeasible scenarios are reported separately and "
+           f"excluded from the analysis. All findings below are over the {n_comp:,} comparable scenarios.", "",
+           "## Main findings", "", "### Within P3's optimal set (same protocol as P1, P2 and P4)", "",
+           "| Finding | Scenarios | Share |", "|---|---|---|"]
+    md += [line(f[0]) for f in FINDINGS if not f[0].startswith(tuple(own))]
+    md += ["", "### P3 against P2 (additional results)", "", "| Finding | Scenarios | Share |", "|---|---|---|"]
+    md += [line(f[0]) for f in FINDINGS if f[0].startswith(tuple(own))]
+    md += ["", "### Magnitudes", "", "| Quantity | Scenarios | Median | 90th pct | Max |", "|---|---|---|---|---|"]
+    for mid, label, _ in MAGNITUDES:
+        r = by_id[mid]
+        md.append(f"| {label} | {r['count']:,} | {g(r['median'])} | {g(r['p90'])} | {g(r['max'])} |")
+    md += ["", "## By family and initial battery", "",
+           "Share of comparable scenarios (%). Full table: `breakdown.csv`.", "",
+           "| Group | Comparable | Actions unbounded | Every policy recharges | Failure unavoidable | P2 energy "
+           "unbounded | Saves vs P2 returned | Material vs P2 returned | Median saving vs P2 returned (%) |",
+           "|---|---|---|---|---|---|---|---|---|"]
+    for r in br:
+        if (r["family"] == "all") != (r["battery"] == "all") or (r["family"] == r["battery"] == "all"):
+            grp = "all" if r["family"] == "all" and r["battery"] == "all" else (
+                r["family"] if r["battery"] == "all" else f"battery {r['battery']}")
+            md.append(f"| {grp} | {r['comparative']:,} | {r['p3_actions_unbounded_pct']} | "
+                      f"{r['p3_necessary_recharges_pct']} | {r['p3_success_below_one_pct']} | "
+                      f"{r['p2_set_energy_unbounded_pct']} | {r['p3_saves_vs_p2_returned_pct']} | "
+                      f"{r['p3_saves_material_vs_p2_returned_pct']} | "
+                      f"{g(r['p3_saving_vs_p2_returned_pct_median'], 3)} |")
+    md += ["", "## Interpretation", "",
+           "1. **P3 determines success and energy.** Over P3's optimal set, success varies in "
+           f"{p('p3_success_variable')} of scenarios (it is V2 by construction) and energy in "
+           f"{p('p3_energy_variable')}; energy is unbounded in {p('p3_energy_unbounded')} and an energy-consuming "
+           f"loop survives in {p('p3_energy_cycle_exists')}. The energy minimization removes every charger round "
+           "trip that makes P2's energy unbounded.",
+           f"2. **Actions and recharges stay open.** Expected actions vary in {p('p3_actions_variable')} of "
+           f"scenarios and are unbounded in {p('p3_actions_unbounded')} (recharges: "
+           f"{p('p3_recharges_unbounded')}), always because recharging at a full charger is a zero-energy loop "
+           f"({p('p3_actions_unbounded_by_free_loop')}; other zero-energy loops: "
+           f"{p('p3_zero_energy_loop_exists')}). Such delays leave success and energy unchanged, so P3 cannot "
+           f"exclude them; the reporting discounted value therefore has infimum 0 in {p('p3_disc_inf_zero')}. "
+           f"P3 is bounded in every metric in {p('p3_bounded')}.",
+           f"3. **No lexicographic trade-off.** Every P3 policy has the minimum energy, so the energy–actions probe "
+           f"finds no trade-off ({p('p3_energy_actions_tradeoff')}).",
+           f"4. **Energy saved against the policy P2 returns.** P2's returned policy is already energy-optimal in "
+           f"{p('p2_returned_energy_optimal')} of scenarios; P3 saves energy in {p('p3_saves_vs_p2_returned')} "
+           f"({p('p3_saves_material_vs_p2_returned')} materially, ≥ 1 unit and ≥ 2%), by "
+           f"{mag('p3_saving_vs_p2_returned_pct')} % of the returned policy's energy where it does.",
+           f"5. **Energy saved against P2's set.** P2's energy is unbounded in {p('p2_set_energy_unbounded')} of "
+           f"scenarios; P3 consumes less than P2's most expensive (or unbounded) optimal policies in "
+           f"{p('p3_saves_vs_p2_worst')}. Success is the same as P2's returned policy everywhere "
+           f"({n('p3_success_differs_p2_returned')} scenario(s) differ).",
+           f"6. **Recharges and risk.** Some P3 policy recharges in {p('p3_recharges')} of scenarios, every one does "
+           f"in {p('p3_necessary_recharges')}. Failure is unavoidable (V2 < 1) in {p('p3_success_below_one')}.",
+           "", "## Plots", "",
+           "- `plots/prevalence`: share of scenarios showing each property (within P3's set and against P2).",
+           "- `plots/by_battery`, `plots/by_family`: material savings against P2's returned policy, unbounded "
+           "actions and necessary recharges, by initial battery and mission family.",
+           "- `plots/magnitudes`: distributions of the relative energy saved against P2's returned policy and of the "
+           "bounded actions spread within P3's set.",
+           "PNG and PDF versions of each.", "",
+           "## Definitions and numerical certification", "",
+           "**Bounds** (`scenarios.csv`, per metric): `lower`, `upper` and their status, as for P2; `unbounded_by` "
+           "names the classes of the end components responsible.", "",
+           "**Certification.** `P3_certified` (raw `mask_separated`): P3's minimum-energy face is separated (every "
+           "excluded A2 action has a reduced cost above 1,000 times the tolerance), on top of P2's certified A2. "
+           f"{by_id['certified']['count']:,} of {n_comp:,} comparable scenarios are certified"
+           + (f". The {len(unc)} uncertain set(s) keep this criterion and were verified independently "
+              "(`scripts/verify_uncertain_sets.py`, `uncertain_sets.csv`): forcing flow through each near-threshold "
+              "excluded action and evaluating the resulting policy exactly raises the energy at a strictly positive "
+              "rate, so the excluded actions are not optimal and the sets are exact." if unc else ".")
+           + "", "",
+           f"**Independent optimality check.** In {by_id['p3_indep_lp_check']['count']:,} of {n_comp:,} scenarios "
+           "P3's LP optimum agrees with the minimum energy over the occupancy measures of all terminating policies "
+           "with success ≥ V2(x₀) − 1e-9 (every action allowed; P2's action set is not used), within |λ|·1e-9 "
+           f"(largest difference {max(gaps) if gaps else 0:.1e}; the difference is exactly the success slack's "
+           "worth, |λ|·1e-9, where the relaxed LP uses the slack).", "",
+           "**Consistency.** In every comparable scenario the planner was run from x₀ and its own checks passed "
+           "(its normalized policy uses only A2, terminates from every state, its success equals V2 everywhere, and "
+           "its exact energy equals the LP optimum and does not exceed that of P2's returned policy); the LP optimum "
+           "equals P2's minimum energy (computed independently over P2's set), and the identities of P3's set hold "
+           "(success fixed = V2, energy fixed and finite, minimum energy = face LP = the planner's LP and policy "
+           f"energy, discounted value ≤ success). The normalized policy randomized at some state in {splits} "
+           f"scenario(s); the LP vertex used a zero-energy action (a recharge) in {zero_supp:,} scenarios. "
+           + (f"{len(errors)} scenario(s) raised an error." if errors else "There were no errors.")
+           + (f" The five Experiment-1 missions have identical ranges here ({checked} checked)." if checked else ""),
+           "", "**Flag definitions** (column names in `scenarios.csv`, rows of `summary.csv`):", ""]
+    md += [f"- `{f[0]}`: {f[2]}." for f in FINDINGS]
+    md += [f"- `{k}`: {lab[0].lower() + lab[1:]}." for k, lab, _ in MAGNITUDES]
+    md += [f"- Tolerance for strict comparisons: {TOL:g}.", ""]
+    (out / "RESULTS.md").write_text("\n".join(md))
+
+
+def results_md_p4(summary: list[dict], br: list[dict], ctx: dict, raw: list[dict], out: Path, checked: int) -> None:
+    by_id = {r["id"]: r for r in summary}
+    n_formulas = {f: len({r["formula"] for r in raw if r["family"] == f}) for f in FAMILIES}
+    n_comp = len(ctx["comp"])
+    errors = [r for r in raw if r["status"] == "error"]
+    splits = sum(int(r["P4_lp_split_states"]) > 0 for r in ctx["comp"])
+
+    def line(i):
+        r = by_id[i]
+        return f"| {r['finding']} | {r['count']:,} / {r['denominator']:,} | {r['percent']:.1f}% |"
+
+    def p(i):
+        return f"{by_id[i]['percent']:.1f}%"
+
+    def mag(i):
+        r = by_id[i]
+        return (f"median {g(r['median'], 3)}, 90th percentile {g(r['p90'], 3)}, max {g(r['max'], 3)}"
+                if r["count"] else "no such scenario")
+
+    md = ["# Global theoretical scenario analysis (P4, reward-based formulation)", "",
+          f"All {len(raw):,} scenarios of the optimal policy-set search: environment `grid_onediag.yaml`, γ = {GAMMA}, "
+          f"{sum(n_formulas.values())} LTL formulas × 9 initial locations × 4 initial battery levels (25, 50, 75, 100). "
+          "For each scenario, the exact range of each metric over P4's set of optimal stationary (randomized) "
+          "policies (infinite horizon; no simulation), and P4's energy against P1's. Raw source: "
+          "`evaluations/planners/P4/exp2_scenario_analysis/raw_search/`.", "",
+          "**Formulation.** P4 keeps P1's optimal discounted reachability V* and minimizes the expected total "
+          "energy from x₀ over the undiscounted occupation measures restricted to P1's certified optimal actions "
+          "A*_d. Its optimal set is P1's minimum-energy face; its policy is the normalized optimal occupation "
+          "measure (computed per scenario from x₀).",
+          "", "| Family | Template | Formulas |", "|---|---|---|"]
+    md += [f"| {f} | `{FAMILY_DOC[f]}` | {n_formulas[f]} |" for f in FAMILIES]
+    md += ["", "## Scenario status", "", "| Status | Scenarios | Share |", "|---|---|---|"]
+    md += [line(f"status_{s}") for s in STATUSES]
+    md += ["", "Initially satisfied, initially violated and infeasible scenarios are reported separately and "
+           f"excluded from the analysis. All findings below are over the {n_comp:,} comparable scenarios.", "",
+           "## Main findings", "", "### Within P4's optimal set (same protocol as P1 and P2)", "",
+           "| Finding | Scenarios | Share |", "|---|---|---|"]
+    md += [line(f[0]) for f in FINDINGS if not f[0].startswith(("p4_saves", "p1_returned", "p4_success_differs"))]
+    md += ["", "### P4 against P1 (additional results)", "", "| Finding | Scenarios | Share |", "|---|---|---|"]
+    md += [line(f[0]) for f in FINDINGS if f[0].startswith(("p4_saves", "p1_returned", "p4_success_differs"))]
+    md += ["", "### Magnitudes", "", "| Quantity | Scenarios | Median | 90th pct | Max |", "|---|---|---|---|---|"]
+    for mid, label, _ in MAGNITUDES:
+        r = by_id[mid]
+        md.append(f"| {label} | {r['count']:,} | {g(r['median'])} | {g(r['p90'])} | {g(r['max'])} |")
+    md += ["", "## By family and initial battery", "",
+           "Share of comparable scenarios (%). Full table: `breakdown.csv`.", "",
+           "| Group | Comparable | Actions vary | Every policy recharges | Success < 1 | Saves vs P1 worst | "
+           "Material vs P1 worst | Saves vs P1 returned | Material vs P1 returned | Median saving vs P1 worst (%) |",
+           "|---|---|---|---|---|---|---|---|---|---|"]
+    for r in br:
+        if (r["family"] == "all") != (r["battery"] == "all") or (r["family"] == r["battery"] == "all"):
+            grp = "all" if r["family"] == "all" and r["battery"] == "all" else (
+                r["family"] if r["battery"] == "all" else f"battery {r['battery']}")
+            md.append(f"| {grp} | {r['comparative']:,} | {r['p4_actions_variable_pct']} | "
+                      f"{r['p4_necessary_recharges_pct']} | {r['p4_success_below_one_pct']} | "
+                      f"{r['p4_saves_vs_p1_worst_pct']} | {r['p4_saves_material_vs_p1_worst_pct']} | "
+                      f"{r['p4_saves_vs_p1_returned_pct']} | {r['p4_saves_material_vs_p1_returned_pct']} | "
+                      f"{g(r['p4_saving_vs_p1_worst_pct_median'], 3)} |")
+    md += ["", "## Interpretation", "",
+           "1. **P4 determines the behaviour.** Over P4's optimal set, success varies in "
+           f"{p('p4_success_variable')} of scenarios, energy in {p('p4_energy_variable')}, expected actions in "
+           f"{p('p4_actions_variable')} and recharges in {p('p4_recharges_variable')}; the minimum-energy policies "
+           f"miss P4's minimum actions in {p('p4_energy_actions_tradeoff')} and its maximum success in "
+           f"{p('p4_energy_success_tradeoff')}. P4 is bounded in every metric in {p('p4_bounded')}.",
+           f"2. **Energy saved against P1's set.** P4 consumes less than P1's most expensive optimal policy in "
+           f"{p('p4_saves_vs_p1_worst')} of scenarios ({p('p4_saves_material_vs_p1_worst')} materially, ≥ 1 unit "
+           f"and ≥ 2%); where it does, the saving is {mag('p4_saving_vs_p1_worst_pct')} % of that policy's energy. "
+           "This equals P1's energy spread (Experiment 2 of P1).",
+           f"3. **Energy saved against the policy P1 returns.** P1's greedy tie-break happens to return a "
+           f"minimum-energy policy in {p('p1_returned_energy_optimal')} of scenarios; P4 saves energy in "
+           f"{p('p4_saves_vs_p1_returned')} ({p('p4_saves_material_vs_p1_returned')} materially), by "
+           f"{mag('p4_saving_vs_p1_returned_pct')} % of the returned policy's energy where it does.",
+           f"4. **Same reachability, same risk.** P4 keeps P1's discounted value V* in every scenario. Its success "
+           f"probability differs from that of P1's returned policy in {by_id['p4_success_differs_p1_returned']['count']:,} "
+           "scenario(s) (where success varies within P1's set, discounted value being equal); P4's maximum success "
+           f"is below 1 in {p('p4_success_below_one')}, as for P1.",
+           f"5. **Recharges.** Some P4 policy recharges in {p('p4_recharges')} of scenarios, every one does in "
+           f"{p('p4_necessary_recharges')}.",
+           "", "## Plots", "",
+           "- `plots/prevalence`: share of scenarios showing each property (within P4's set and against P1).",
+           "- `plots/by_battery`, `plots/by_family`: material savings against P1's worst and returned policies, "
+           "and necessary recharges, by initial battery and mission family.",
+           "- `plots/magnitudes`: distributions of the relative energy saved against P1's worst and returned "
+           "policies.",
+           "PNG and PDF versions of each.", "",
+           "## Definitions and numerical certification", "",
+           "**Bounds** (`scenarios.csv`, per metric): `lower`, `upper` and their status, as for P1.", "",
+           "**Certification.** `P4_certified` (raw `mask_separated`): P4's minimum-energy face is separated (every "
+           "excluded A*_d action has a reduced cost above 1,000 times the tolerance), on top of P1's certified "
+           f"A*_d. {by_id['certified']['count']:,} of {n_comp:,} comparable scenarios are certified.", "",
+           "**Consistency.** In every comparable scenario the planner was run from x₀ and its own checks passed "
+           "(its normalized policy uses only A*_d, terminates, keeps V*(x₀), and its exact energy equals the LP "
+           "optimum and does not exceed that of P1's returned policy); the LP optimum equals P1's minimum energy "
+           "(computed independently over P1's set), and the identities of P4's set hold (energy and discounted "
+           "value fixed, discounted value = V*, every metric bounded, discounted value ≤ success, minimum energy "
+           f"= the planner's LP and policy energy). The normalized policy randomized at some state in {splits} "
+           "scenario(s); "
+           + (f"{len(errors)} scenario(s) raised an error." if errors else "there were no errors.")
+           + (f" The five Experiment-1 missions have identical ranges here ({checked} checked)." if checked else ""),
+           "", "**Flag definitions** (column names in `scenarios.csv`, rows of `summary.csv`):", ""]
+    md += [f"- `{f[0]}`: {f[2]}." for f in FINDINGS]
+    md += [f"- `{k}`: {lab[0].lower() + lab[1:]}." for k, lab, _ in MAGNITUDES]
+    md += [f"- Tolerance for strict comparisons: {TOL:g}.", ""]
+    (out / "RESULTS.md").write_text("\n".join(md))
+
+
 def scenario_search(source: Path, out: Path) -> None:
     raw = read_csv(source)
     checked = cross_check_missions(raw, out / "exp1_tradeoff_ranges" / "summary.csv")
@@ -999,7 +1649,7 @@ def scenario_search(source: Path, out: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--planner", choices=("P1", "P2"), default="P1")
+    ap.add_argument("--planner", choices=("P1", "P2", "P3", "P4"), default="P1")
     ap.add_argument("--part", choices=("ranges", "scenarios", "all"), default="all")
     ap.add_argument("--source", default=None, help="default: <out>/exp2_scenario_analysis/raw_search/scenarios.csv")
     ap.add_argument("--mc", default=None, help="default: evaluations/planners/<planner>/exp3_montecarlo")

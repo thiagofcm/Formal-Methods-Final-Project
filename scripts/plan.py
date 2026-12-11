@@ -69,7 +69,7 @@ def report_p2(args, mdp: RobotMDP, start: State) -> None:
 
 
 def report_p3(args, mdp: RobotMDP, start: State) -> None:
-    from robot_env.planners.p3_max_success_min_energy import plan_reachability_energy_from
+    from robot_env.planners.p3_energy_undiscounted_reachability import plan_reachability_energy_from
     from robot_env.planners.p2_undiscounted_reachability import plan as plan_reachability
 
     p2 = plan_reachability(args.formula, mdp, max_iter=args.max_iter)
@@ -140,7 +140,7 @@ def main() -> None:
     try:
         require_feasible(p, x0)
         if args.planner == "P4":
-            from robot_env.planners.p4_discounted_min_energy import plan_energy_from  # needs SciPy
+            from robot_env.planners.p4_energy_discounted_reachability import plan_energy_from  # needs SciPy
             p = plan_energy_from(p, start)
     except MissionInfeasibleError as exc:
         sys.exit(f"rejected: {exc}")

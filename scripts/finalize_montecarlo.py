@@ -4,13 +4,14 @@
 
 Reads the per-policy episodes written by run_montecarlo.py and, inside the
 experiment directory (default evaluations/planners/<planner>/exp3_montecarlo,
---planner P1 or P2; reward-based formulation):
+--planner P1, P2, P3 or P4; reward-based formulation):
 
   <mission>/<cond>/results/<policy>/episodes.csv   one per distinct policy:
         episode, success, energy, actions, recharges, discounted_return, outcome
   <mission>/<cond>/plots/{success,energy,actions}.{png,pdf}
         grouped bars (planner x two selections), 99% confidence intervals, exact values
-        (P2: if P2_cycle could not be built, see cycle_status.csv, only P2_minE is shown)
+        (P2/P3: if P2_cycle / P3_loop could not be built, see cycle_status.csv /
+        loop_status.csv, only the boundary policy is shown)
   summary.csv      one row per selection (10), metrics over all episodes, exact values
   RESULTS.md       one table per mission and the main findings
   montecarlo_run.json  provenance of the reused run
@@ -196,7 +197,7 @@ def plot_mission(rows: dict[str, dict], title: str, folder: Path, episodes: int)
 # ------------------------------------------------------------------ main
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--planner", choices=("P1", "P2"), default="P1")
+    ap.add_argument("--planner", choices=("P1", "P2", "P3", "P4"), default="P1")
     ap.add_argument("--root", default=None, help="default: evaluations/planners/<planner>/exp3_montecarlo")
     ap.add_argument("--source", required=True, help="output folder of run_montecarlo.py --out")
     args = ap.parse_args()
@@ -297,11 +298,11 @@ def write_results_md(root: Path, missions, notes: dict, run: dict) -> None:
     n = run["episodes"]
     n_sel = sum(len(PAIRS[s]) for s in SETS)
     pl = SETS[0]
-    cycles = {(r["mission"], r["condition"]): r for r in read_csv(root / "cycle_status.csv")} \
-        if (root / "cycle_status.csv").exists() else {}
+    status_file = root / ("loop_status.csv" if pl == "P3" else "cycle_status.csv")
+    cycles = {(r["mission"], r["condition"]): r for r in read_csv(status_file)} if status_file.exists() else {}
     trunc = sum(r["truncated_episodes"] for _, _, _, rows, _, _ in missions for r in rows.values())
-    disc = (f"discount γ = {run['gamma']}" if pl == "P1" else
-            f"undiscounted planner (γ = 1); discounted return reported at γ = {run['gamma']}")
+    disc = (f"undiscounted planner (γ = 1); discounted return reported at γ = {run['gamma']}" if pl in ("P2", "P3") else
+            f"discount γ = {run['gamma']}")
     md = [f"# Monte Carlo results ({pl}, reward-based formulation)", "",
           f"Environment `grid_onediag.yaml`, {disc}. {n:,} episodes per distinct policy "
           f"(seed {run['seed']}, action limit {run['max_actions']}; "
@@ -315,6 +316,23 @@ def write_results_md(root: Path, missions, notes: dict, run: dict) -> None:
           ("**Selections.** `P1_minE` and `P1_maxE` are the *boundary* policies of P1's optimal set for expected "
            "energy (fewest expected actions among each); their exact values are the attained extremes of the set."
            if pl == "P1" else
+           "**Selections.** `P4_minA` and `P4_maxA` are the *boundary* policies of P4's optimal set for expected "
+           "actions (fewest expected actions among each). P4's set is P1's set of minimum-energy policies, and "
+           "the P4 planner returns the normalized optimal occupation measure from the initial state; "
+           "`coincidences.csv` records whether the selections are the same policy as each other, as P1_minE "
+           "(P1's Experiment 3) and as the planner's policy."
+           if pl == "P4" else
+           "**Selections.** `P3_minA` is the minimum-expected-actions policy of P3's optimal set (P2's "
+           "minimum-energy policies): its exact actions are the attained lower bound of the set, and its success "
+           "and energy are fixed over the set (V2 and P3's minimum energy). `P3_loop` is P3_minA diverted into "
+           "a zero-energy loop, recharging at a full charger, which it repeats with probability 1 − ε = 0.9 per "
+           "visit: same success and energy, more actions and recharges; a *representative* of the unbounded part "
+           "of P3's set, not a bound (the supremum of actions is ∞). The P3 planner returns the normalized "
+           "optimal occupation measure from the initial state; `loop_status.csv` records whether P3_loop was "
+           "built (`none_theoretical`: no zero-energy end component; `construction_failed`: one exists but the "
+           "construction found none) and whether P3_minA coincides with P2_minE (P2's Experiment 3) and with "
+           "the planner's policy."
+           if pl == "P3" else
            "**Selections.** `P2_minE` is the minimum-energy policy of P2's optimal set (fewest expected actions "
            "among those): its exact energy is the attained lower bound of the set. `P2_cycle` is P2_minE diverted "
            "into an energy-consuming charger cycle that it leaves with probability ε = 0.1 per visit: it still "

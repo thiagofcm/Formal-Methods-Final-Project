@@ -1,4 +1,4 @@
-"""Undiscounted occupancy-measure LPs and support extraction (occupancy.py)."""
+"""Undiscounted occupancy-measure LPs and policy recovery by normalization (occupancy.py)."""
 
 import numpy as np
 import pytest
@@ -10,8 +10,8 @@ from robot_env.solvers.occupancy import (  # noqa: E402
     ExtraRow,
     OccupancyLPError,
     solve_occupancy_lp,
+    occupancy_policy,
     success_coefficients,
-    support_ranking_pairs,
 )
 from robot_env.solvers.markov_chain import expected_totals, terminates_everywhere  # noqa: E402
 from robot_env.planners.p2_undiscounted_reachability import plan as plan_reachability  # noqa: E402
@@ -68,17 +68,24 @@ def test_success_row_is_the_success_probability():
     assert sure.duality_gap < 1e-9 and sure.dual_violation < 1e-9
 
 
-def test_extraction_never_selects_a_zero_cost_self_loop():
-    """Recharging at full battery is a self-loop with energy 0; even as a candidate
-    it is never selected, and the extracted policy terminates."""
+def test_normalized_policy_terminates_despite_zero_cost_self_loops():
+    """Recharging at full battery is a self-loop with energy 0. With every action allowed (loops
+    included), the min-energy occupation measure is finite, so its normalized policy terminates from x0
+    and has the LP's energy; the loop gets no flow at a vertex solution."""
     p = plan_reachability("F at_G", loop_mdp())
     c = p._c
-    candidate = np.ones(c.num_pairs, dtype=bool)  # every action, including the loops
-    pairs, ranked = support_ranking_pairs(c, candidate, p._policy_pairs)
-    assert ranked == len(c.decision)
-    assert terminates_everywhere(c, pairs)
-    for i in c.decision:
-        x, a = c.states[i], c.pair_action[pairs[i]]
+    allowed = np.ones(c.num_pairs, dtype=bool)
+    i0 = c.index[p.lift(State("CH", 10))]
+    sol = solve_occupancy_lp(c, i0, allowed, c.pair_energy, "min")
+    pi, pairs, split = occupancy_policy(c, sol.flow, p._policy_pairs)
+    assert split == 0
+    occupied = np.flatnonzero(pi > 0)
+    for k in occupied:
+        x, a = c.states[int(c.pair_state[k])], c.pair_action[k]
         assert not (str(a) == "recharge" and x.s.battery == 10), x
-    steps = expected_totals(c, pairs, np.ones(c.num_pairs))
-    assert steps[c.index[p.lift(State("CH", 10))]] == pytest.approx(2.0)
+        assert pi[k] == pytest.approx(1.0)
+    assert terminates_everywhere(c, pairs)
+    energy = expected_totals(c, pairs, c.pair_energy)
+    assert energy[i0] == pytest.approx(sol.objective)
+
+

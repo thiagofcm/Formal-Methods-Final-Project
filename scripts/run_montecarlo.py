@@ -150,7 +150,7 @@ def progress(done: int, total: int, t0: float, last: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--planner", choices=("P1", "P2"), default="P1")
+    ap.add_argument("--planner", choices=("P1", "P2", "P3", "P4"), default="P1")
     ap.add_argument("--root", default=None, help="default: evaluations/planners/<planner>/exp3_montecarlo")
     ap.add_argument("--episodes", type=int, required=True)
     ap.add_argument("--seed", type=int, default=0)

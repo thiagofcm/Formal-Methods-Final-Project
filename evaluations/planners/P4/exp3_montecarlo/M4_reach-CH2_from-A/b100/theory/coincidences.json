@@ -1,0 +1,10 @@
+{
+ "kind": "coincidences",
+ "P4_minA_eq_P4_maxA": true,
+ "P4_minA_eq_P1_minE": true,
+ "P4_maxA_eq_P1_minE": true,
+ "P4_minA_eq_planner_policy": true,
+ "P4_maxA_eq_planner_policy": true,
+ "actions_fixed": true,
+ "energy": 33.07
+}

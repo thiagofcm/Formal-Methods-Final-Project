@@ -1,7 +1,7 @@
 # Reward-based formulation: results by planner
 
-All results use `configs/grid_onediag.yaml` and discount γ = 0.95 (P2 is undiscounted, γ = 1; its discounted
-metric is reported at γ = 0.95). A reward of 1 is given on entering the accepting
+All results use `configs/grid_onediag.yaml` and discount γ = 0.95 (P2 and P3 are undiscounted, γ = 1; their
+discounted metric is reported at γ = 0.95). A reward of 1 is given on entering the accepting
 set, and every terminal state has value 0. The earlier results (terminal-value formulation) were removed from
 this branch; they remain on `master` (`evaluations/theory/`, `evaluations/montecarlo/`).
 
@@ -9,8 +9,8 @@ this branch; they remain on `master` (`evaluations/theory/`, `evaluations/montec
 |---|---|---|
 | P1: discounted reachability | [`P1/`](P1/) | done |
 | P2: undiscounted reachability (maximum success probability) | [`P2/`](P2/) | done |
-| P3: P2 + minimum energy | `P3/` | not implemented yet |
-| P4: P1 + minimum energy | `P4/` | not implemented yet |
+| P3: energy-optimal undiscounted reachability (P2 + minimum energy) | [`P3/`](P3/) | done |
+| P4: energy-optimal discounted reachability (P1 + minimum energy) | [`P4/`](P4/) | done |
 
 Each planner folder has the same layout:
 

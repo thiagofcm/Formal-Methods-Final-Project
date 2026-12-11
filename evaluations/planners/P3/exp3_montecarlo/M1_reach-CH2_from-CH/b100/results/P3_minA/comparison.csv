@@ -1,0 +1,6 @@
+metric,exact,mc_mean,mc_stderr,ci99_low,ci99_high,z,exact_in_ci99
+success,1.0,1.0,0.0,1.0,1.0,0.0,True
+discounted,0.95,0.95,0.0,0.95,0.95,0.0,True
+energy,30.0,29.972,0.13770322501008528,29.617299997825835,30.326700002174167,-0.20333583325988186,True
+actions,2.0,2.0,0.0,2.0,2.0,0.0,True
+recharges,0.0,0.0,0.0,0.0,0.0,0.0,True

@@ -1,0 +1,11 @@
+{
+ "experiment_id": "M3-b050-P3_loop",
+ "policy_file": "b050/policies/P3_loop.json",
+ "episodes": 1000,
+ "seed": 0,
+ "action_seed": 1592590336,
+ "max_actions": 1000,
+ "gamma": 0.95,
+ "seconds": 0.672,
+ "policy_type": "randomized"
+}

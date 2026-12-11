@@ -15,7 +15,7 @@ from robot_env.solvers.occupancy import lp_states  # noqa: E402
 from robot_env.planners.p1_discounted_reachability import plan  # noqa: E402
 from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
 from robot_env.analysis.exact_metrics import analyze  # noqa: E402
-from robot_env.planners.p3_max_success_min_energy import (  # noqa: E402
+from robot_env.planners.p3_energy_undiscounted_reachability import (  # noqa: E402
     EnergyReachabilityPlan,
     plan_reachability_energy,
     plan_reachability_energy_from,
@@ -90,7 +90,7 @@ def test_zero_cost_recharge_never_loops_and_is_used_when_needed():
     self-loop: the policy would never terminate), recharges at battery 0 and 1
     (moving on would strand it), and always terminates with the minimum energy.
     At battery >= 2 a recharge is optional: with or without it the energy is 2.
-    P3 has no tie-break below energy, so either is a valid P3 policy (the range
+    P3 has no tie-break below energy: the normalized LP vertex picks one (the range
     of recharges over P3's optimal set is reported by policy_sets)."""
     p2 = plan_reachability("F at_G", loop_mdp())
     for b in range(11):
@@ -166,8 +166,8 @@ def test_verification_report_and_policy_io(tmp_path):
     p3 = p3_for(retry_mdp(), start)
     assert isinstance(p3, EnergyReachabilityPlan) and p3.planner == "P3"
     v = p3.verification(p3.lift(start))
-    for key in ("lp_objective", "lp_success", "lp_success_dual", "lp_duality_gap", "success_slack",
-                "zero_cost_pairs_in_support", "policy_energy_x0", "reference_energy_x0"):
+    for key in ("lp_objective", "lp_duality_gap", "lp_dual_violation", "lp_split_states", "a2_separated",
+                "lp_zero_cost_pairs_in_support", "policy_energy_x0", "reference_energy_x0"):
         assert key in v
     assert v["terminates_everywhere"] and v["reachability_certified"]
     pol = p3.as_policy()
@@ -196,16 +196,33 @@ def test_validation_map_grid_onediag():
     assert a.discounted_value == pytest.approx(0.95)  # 2 actions: gamma^1
 
 
-def test_slack_micro_flow_does_not_corrupt_extraction():
-    """Regression (preliminary scenario search): F(at_D & F at_A) from (G, 75). The
-    success-row LP's 1e-9 slack let a vertex put ~1e-8 flow on a cheaper detour
-    off A2 (move(F) at (G, 75)); extracting from it gave energy 65.5 instead of 58.
-    The policy is now extracted from the slack-free LP over A2."""
+def test_preliminary_regression_g75():
+    """Regression (preliminary scenario search): F(at_D & F at_A) from (G, 75). A
+    success-constrained LP over all actions once let slack micro-flow leave A2 and
+    gave energy 65.5. The LP is now restricted to A2 (no slack): energy 58."""
     mdp = RobotMDP(load_config(ROOT / "configs" / "grid_onediag.yaml"))
     start = State("G", 75)
     p3 = p3_for(mdp, start, "F(at_D & F at_A)")
-    v = p3.verification(p3.initial_state)
-    assert v["dropped_non_a2_pairs"] > 0                 # the slack micro-flow is still there ...
-    assert p3.expected_energy(p3.initial_state) == pytest.approx(58.0)  # ... but not followed
-    assert v["a2_lp_objective"] == pytest.approx(58.0)
-    assert v["a2_lp_objective"] - v["lp_objective"] <= abs(v["lp_success_dual"]) * 1e-9 + 1e-9
+    assert p3.expected_energy(p3.initial_state) == pytest.approx(58.0)
+    assert p3.lp.objective == pytest.approx(58.0)
+
+
+# ------------------------------------------------------------- policy recovery
+@pytest.mark.parametrize("formula", ["F(at_B & F at_D)", "F(at_B & F(at_D & F at_CH))"])
+def test_policy_is_the_normalized_occupation_measure(formula):
+    """pi*(a|s) = d*(s,a) / sum_a' d*(s,a') on occupied states: a distribution, deterministic
+    (dual simplex vertex), followed by the returned policy; P2's action on unoccupied states."""
+    mdp = RobotMDP(load_config(ROOT / "configs" / "four_rooms.yaml"))
+    p2 = plan_reachability(formula, mdp)
+    p3 = plan_reachability_energy_from(p2, State("A", 100))
+    c = p3._c
+    occ = np.bincount(c.pair_state[p3.pi > 0], minlength=len(c.states)) > 0
+    sums = np.add.reduceat(p3.pi, c.starts)
+    assert np.allclose(sums[occ[c.decision]], 1.0) and np.all(sums[~occ[c.decision]] == 0)
+    assert set(np.unique(p3.pi)) <= {0.0, 1.0} and p3.lp.split_states == 0
+    for i in np.flatnonzero(occ):
+        assert p3.pi[p3._policy_pairs[i]] == 1.0
+    for i in c.decision[~occ[c.decision]]:
+        assert p3._policy_pairs[i] == p2._policy_pairs[i]
+    assert occ.sum() == p3.lp.occupied_states
+    assert p3.a2[p3._policy_pairs[c.decision]].all()

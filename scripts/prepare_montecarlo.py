@@ -2,6 +2,7 @@
 
     python scripts/prepare_montecarlo.py                 # writes evaluations/planners/P1/exp3_montecarlo
     python scripts/prepare_montecarlo.py --planner P2    # writes evaluations/planners/P2/exp3_montecarlo
+    python scripts/prepare_montecarlo.py --planner P3    # (also P4)
     python scripts/prepare_montecarlo.py --out DIR
 
 No simulation is run. For each mission (formula, initial location) and initial
@@ -26,12 +27,29 @@ battery, this script (reward-based formulation, one planner per run):
                                                 charger -> neighbour -> charger ->
                                                 recharge, entered from the base
                                                 route) finds none;
+       P3_minA             min-expected-actions policy of P3's set (P2's
+                           minimum-energy policies)
+       P3_loop             P3_minA diverted into a zero-energy loop (recharging
+                           at a full charger), repeated w.p. 1 - EPS per visit:
+                           same success and energy, more actions. When it is not
+                           built, the reason is recorded (loop_status.csv):
+                           none_theoretical (P3's set has no zero-energy end
+                           component) or construction_failed. Whether P3_minA
+                           coincides with P2_minE and with the P3 planner's own
+                           policy is recorded there too;
+       P4_minA / P4_maxA   min- / max-expected-actions policies of P4's set
+                           (fewest expected actions among each). Whether they
+                           coincide with each other, with P1_minE (P1's
+                           minimum-energy selection) and with the P4 planner's
+                           own (normalized occupation-measure) policy is
+                           recorded (coincidences.csv);
   3. verifies every policy's membership in each set in two independent ways:
        mask  - on the states it reaches it uses only the set's (pruned) optimal
                actions and terminates with probability 1;
        value - its exact metrics attain the set's defining optimal values
-               (P1: D = V*; P2: success = V2; and the selected boundary
-               energy and actions);
+               (P1: D = V*; P2: success = V2; P3: success = V2 and energy =
+               P3's minimum; P4: D = V* and energy = P4's minimum; and the
+               selected boundary energy and actions);
   4. computes each policy's exact metrics and the exact probability that an
      episode needs more than --max-actions actions (truncation in Monte Carlo);
   5. merges identical policies (same action distribution on every state they
@@ -64,7 +82,8 @@ sys.path.insert(0, str(ROOT))
 
 from robot_env import RobotMDP, State, load_config  # noqa: E402
 from robot_env.environment.model import RECHARGE  # noqa: E402
-from robot_env.planners import p1_discounted_reachability, p2_undiscounted_reachability  # noqa: E402
+from robot_env.planners import (p1_discounted_reachability, p2_undiscounted_reachability,  # noqa: E402
+                                p3_energy_undiscounted_reachability, p4_energy_discounted_reachability)
 from robot_env.policies.deterministic import ProductPolicy  # noqa: E402
 from robot_env.solvers.occupancy import FLOW_TOLERANCE, solve_occupancy_lp  # noqa: E402
 from robot_env.analysis.policy_sets import (METRICS, CHECK_RTOL, analyze_optimal_set,  # noqa: E402
@@ -93,18 +112,39 @@ ROLE_DOCS = {
            "P2_cycle": f"P2 set: P2_minE diverted into an energy-consuming charger cycle, left w.p. eps = {EPS} per "
                        "visit (terminates almost surely; a representative of the unbounded part of the set, not "
                        "a bound)"},
+    "P3": {"P3_minA": "P3 set: minimum expected actions (fewest expected actions)",
+           "P3_loop": f"P3 set: P3_minA diverted into a zero-energy loop (recharging at a full charger), repeated "
+                      f"w.p. 1 - eps = {1 - EPS:g} per visit (same success and energy, more actions; a representative "
+                      "of the unbounded part of the set, not a bound)"},
+    "P4": {"P4_minA": "P4 set: minimum expected actions (fewest expected actions)",
+           "P4_maxA": "P4 set: maximum expected actions (fewest expected actions among those)"},
 }
 ROLE_DOC = ROLE_DOCS["P1"]
 ROLES = tuple(ROLE_DOC)
-PLANNER_MODULE = {"P1": p1_discounted_reachability, "P2": p2_undiscounted_reachability}
+PLANNER_MODULE = {"P1": p1_discounted_reachability, "P2": p2_undiscounted_reachability,
+                  "P3": p3_energy_undiscounted_reachability, "P4": p4_energy_discounted_reachability}
 FORMULATION = {"P1": "reward-based P1: R = 1 on entering the accepting set, zero terminal values",
                "P2": "reward-based P2: R = 1 on entering the accepting set, zero terminal values, gamma = 1 "
-                     "(value = success probability); the discounted metric uses the reporting gamma"}
+                     "(value = success probability); the discounted metric uses the reporting gamma",
+               "P3": "reward-based P3: P2's maximum success probability V2 (R = 1 on entering the accepting set, "
+                     "zero terminal values, gamma = 1), then minimum expected total energy over the undiscounted "
+                     "occupation measures restricted to P2's optimal actions; the discounted metric uses the "
+                     "reporting gamma",
+               "P4": "reward-based P4: P1's discounted reachability V* (R = 1 on entering the accepting set, zero "
+                     "terminal values), then minimum expected total energy over the undiscounted occupation "
+                     "measures restricted to P1's optimal actions"}
 CYCLE_STATUS_DOC = {
     "constructed": "an energy-consuming end component exists and the cycle policy was built",
     "none_theoretical": "P2's set has no energy-consuming end component: no policy of the set can exploit a cycle",
     "construction_failed": "an energy-consuming end component exists, but the current construction (full charger -> "
                            "neighbour -> charger -> recharge, entered from the P2_minE route) finds none",
+}
+LOOP_STATUS_DOC = {
+    "constructed": "a zero-energy end component exists and the loop policy was built",
+    "none_theoretical": "P3's set has no zero-energy end component: every P3 policy has the same expected actions "
+                        "as far as loops are concerned, and no loop policy exists",
+    "construction_failed": "a zero-energy end component exists, but the current construction (recharge self-loop "
+                           "at a full charger, entered surely from the P3_minA route) finds none",
 }
 
 
@@ -459,6 +499,88 @@ def select_p1(c, om, i0: int, w: dict, sets, mission_id: str, cond: str):
     return cands, expect, notes, loops, None
 
 
+def select_p4(c, p4, om, i0: int, w: dict, sets, mission_id: str, cond: str):
+    # P4_minA := fewest expected actions over P4's set; P4_maxA := most expected actions over P4's set
+    # (fewest actions among those). If actions are fixed over the set, P4_maxA reuses P4_minA.
+    R = sets["P4"].ranges
+    notes: dict[str, str] = {}
+    pmin, a_min, _ = face_min_actions(c, i0, om.mask, w["actions"], "min", w)
+    if not abs(a_min - R["actions"].lower) <= CHECK_RTOL * max(1.0, a_min):
+        raise RuntimeError(f"{mission_id} {cond}: P4 min-actions LP {a_min} != range {R['actions'].lower}")
+    if R["actions"].fixed:
+        pmax, a_max = pmin, a_min
+        notes["P4_maxA"] = f"coincides with P4_minA: expected actions are fixed ({a_max:.6g}) over P4's set"
+    else:
+        pmax, a_max, _ = face_min_actions(c, i0, om.mask, w["actions"], "max", w)
+        if not abs(a_max - R["actions"].upper) <= CHECK_RTOL * max(1.0, a_max):
+            raise RuntimeError(f"{mission_id} {cond}: P4 max-actions LP {a_max} != range {R['actions'].upper}")
+    e4 = R["energy"].lower
+    expect = {"P4_minA": {"actions": a_min, "energy": e4}, "P4_maxA": {"actions": a_max, "energy": e4}}
+    cands = [{"role": role, "set": "P4", "family": role, "eps": None, "pi": det_pi(c, pr), "pairs": pr, "loop": None}
+             for role, pr in (("P4_minA", pmin), ("P4_maxA", pmax))]
+    # coincidences: with P1_minE (P1's protocol: fewest actions among P1's min-energy policies) and with the
+    # P4 planner's own policy (the normalized optimal occupation measure from x0)
+    om1 = PLANNER_MODULE["P1"].optimal_set(p4.reference, c.states[i0])
+    p1min, _, _ = face_min_actions(c, i0, om1.mask, c.pair_energy, "min", w)
+    sig = {role: signature(c, cd["pi"], i0) for role, cd in zip(("P4_minA", "P4_maxA"), cands)}
+    sig_p1 = signature(c, det_pi(c, p1min), i0)
+    sig_planner = signature(c, det_pi(c, p4._policy_pairs), i0)
+    planner_from_x0 = p4.initial_state == c.states[i0]
+    cycle = {"kind": "coincidences", "P4_minA_eq_P4_maxA": sig["P4_minA"] == sig["P4_maxA"],
+             "P4_minA_eq_P1_minE": sig["P4_minA"] == sig_p1, "P4_maxA_eq_P1_minE": sig["P4_maxA"] == sig_p1,
+             "P4_minA_eq_planner_policy": planner_from_x0 and sig["P4_minA"] == sig_planner,
+             "P4_maxA_eq_planner_policy": planner_from_x0 and sig["P4_maxA"] == sig_planner,
+             "actions_fixed": R["actions"].fixed, "energy": e4}
+    for role in ("P4_minA", "P4_maxA"):
+        if cycle[f"{role}_eq_P1_minE"]:
+            notes[role] = (notes.get(role, "") + "; " if notes.get(role) else "") + "same policy as P1_minE"
+    return cands, expect, notes, {}, cycle
+
+
+def select_p3(c, mdp, p3, om, i0: int, w: dict, sets, mission_id: str, cond: str):
+    # P3_minA := fewest expected actions over P3's set (deterministic boundary)
+    # P3_loop := P3_minA diverted into a zero-energy loop (recharge at a full charger), repeated w.p. 1-EPS
+    R = sets["P3"].ranges
+    notes: dict[str, str] = {}
+    pmin, a_min, _ = face_min_actions(c, i0, om.mask, w["actions"], "min", w)
+    if not abs(a_min - R["actions"].lower) <= CHECK_RTOL * max(1.0, a_min):
+        raise RuntimeError(f"{mission_id} {cond}: P3 min-actions LP {a_min} != range {R['actions'].lower}")
+    e3 = R["energy"].lower
+    expect = {"P3_minA": {"actions": a_min, "energy": e3}, "P3_loop": {"energy": e3}}
+    cands: list[dict] = [{"role": "P3_minA", "set": "P3", "family": "P3_minA", "eps": None,
+                          "pi": det_pi(c, pmin), "pairs": pmin, "loop": None}]
+    zero_ecs = [ec for ec in sets["P3"].end_components if not ec.positive_energy]
+    # the loop's full charger may lie off P3_minA's route (e.g. reached only by an optional recharge): complete
+    # P3_minA on the states it never reaches with a terminating policy of P3's mask (progress ranking), so the
+    # loop has an exit; P3_minA itself is unchanged on every state it reaches
+    full = np.where(pmin >= 0, pmin, progress_ranking(c, om.mask, om.mask))
+    loop = find_loop(c, mdp, om.mask, full, i0, "free") if zero_ecs else None
+    status = "constructed" if loop is not None else ("construction_failed" if zero_ecs else "none_theoretical")
+    # coincidences: with P2_minE (P2's protocol: fewest actions among P2's min-energy policies) and with the
+    # P3 planner's own policy (the normalized optimal occupation measure from x0)
+    om2 = PLANNER_MODULE["P2"].optimal_set(p3.reference, c.states[i0])
+    p2min, _, _ = face_min_actions(c, i0, om2.mask, c.pair_energy, "min", w)
+    sig_min = signature(c, det_pi(c, pmin), i0)
+    planner_from_x0 = p3.initial_state == c.states[i0]
+    cycle = {"role": "P3_loop", "status": status, "description": LOOP_STATUS_DOC[status],
+             "end_components": len(sets["P3"].end_components), "zero_energy_end_components": len(zero_ecs),
+             "actions_unbounded": R["actions"].unbounded, "eps": EPS,
+             "P3_minA_eq_P2_minE": sig_min == signature(c, det_pi(c, p2min), i0),
+             "P3_minA_eq_planner_policy": planner_from_x0 and sig_min == signature(c, det_pi(c, p3._policy_pairs), i0),
+             "energy": e3}
+    if cycle["P3_minA_eq_P2_minE"]:
+        notes["P3_minA"] = "same policy as P2_minE"
+    loops: dict = {}
+    if loop is not None:
+        loops["P3_loop"] = loop
+        cycle.update({"charger_state": str(c.states[loop.e]), "construction": loop.describe(c)})
+        cands.append({"role": "P3_loop", "set": "P3", "family": "P3_loop", "eps": EPS,
+                      "pi": loop_pi(c, full, loop, EPS), "pairs": None, "loop": loop})
+    else:
+        print(f"  {mission_id} {cond}: no P3_loop ({status}: {LOOP_STATUS_DOC[status]})")
+    return cands, expect, notes, loops, cycle
+
+
 def select_p2(c, mdp, om, i0: int, w: dict, sets, mission_id: str, cond: str):
     # P2_minE := fewest actions among P2's min-energy policies (deterministic boundary)
     # P2_cycle := P2_minE diverted into an energy-consuming charger cycle, left w.p. EPS per visit
@@ -491,6 +613,10 @@ def select_p2(c, mdp, om, i0: int, w: dict, sets, mission_id: str, cond: str):
 # ------------------------------------------------------------------ one condition
 def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: float, folder: Path,
                       max_actions: int) -> dict:
+    if PLANNER == "P4":   # P4's plan is solved from x0, on top of the P1 plan passed in
+        p1 = PLANNER_MODULE["P4"].plan_energy_from(p1, State(loc, battery))
+    elif PLANNER == "P3":   # P3's plan is solved from x0, on top of the P2 plan passed in
+        p1 = PLANNER_MODULE["P3"].plan_reachability_energy_from(p1, State(loc, battery))
     c = p1._c
     mission = p1.mission
     x0 = p1.lift(State(loc, battery))
@@ -499,8 +625,11 @@ def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: f
     om = PLANNER_MODULE[PLANNER].optimal_set(p1, x0)
     masks = {PLANNER: om.mask}
     w = metric_weights(c, gamma)
-    targets = ({"P1": {"discounted": sets["P1"].ranges["discounted"].lower}} if PLANNER == "P1" else
-               {"P2": {"success": sets["P2"].ranges["success"].lower}})
+    R0 = sets[PLANNER].ranges   # the set's defining optimal values (membership by value)
+    targets = {PLANNER: {"P1": lambda: {"discounted": R0["discounted"].lower},
+                         "P2": lambda: {"success": R0["success"].lower},
+                         "P3": lambda: {"success": R0["success"].lower, "energy": R0["energy"].lower},
+                         "P4": lambda: {"discounted": R0["discounted"].lower, "energy": R0["energy"].lower}}[PLANNER]()}
     cond = f"b{battery:03d}"
     cdir = folder / cond
     for sub in ("theory", "policies", "results", "plots"):
@@ -508,6 +637,10 @@ def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: f
 
     if PLANNER == "P1":
         cands, expect, notes, loops, cycle = select_p1(c, om, i0, w, sets, mission_id, cond)
+    elif PLANNER == "P4":
+        cands, expect, notes, loops, cycle = select_p4(c, p1, om, i0, w, sets, mission_id, cond)
+    elif PLANNER == "P3":
+        cands, expect, notes, loops, cycle = select_p3(c, mdp, p1, om, i0, w, sets, mission_id, cond)
     else:
         cands, expect, notes, loops, cycle = select_p2(c, mdp, om, i0, w, sets, mission_id, cond)
 
@@ -564,6 +697,8 @@ def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: f
     by = {r["role"]: r for r in rows}
     if "P2_cycle" in by and not by["P2_cycle"]["energy"] > by["P2_minE"]["energy"] + CHECK_RTOL:
         raise RuntimeError(f"{mission_id} {cond}: P2_cycle does not consume more energy than P2_minE")
+    if "P3_loop" in by and not by["P3_loop"]["actions"] > by["P3_minA"]["actions"] + CHECK_RTOL:
+        raise RuntimeError(f"{mission_id} {cond}: P3_loop does not take more actions than P3_minA")
 
     # route descriptions of deterministic policies
     route_md = []
@@ -602,7 +737,8 @@ def prepare_condition(mdp, p1, mission_id: str, loc: str, battery: int, gamma: f
                       ("plots", "Plots for this condition go here. Empty until Monte Carlo is run.\n")):
         (cdir / sub / "README.md").write_text(f"# {mission_id} {cond}: {sub}\n\n{text}")
     if cycle is not None:
-        (cdir / "theory" / "cycle_status.json").write_text(json.dumps(cycle, indent=1) + "\n")
+        name = {"P4": "coincidences.json", "P3": "loop_status.json"}.get(PLANNER, "cycle_status.json")
+        (cdir / "theory" / name).write_text(json.dumps(cycle, indent=1) + "\n")
     return {"condition": cond, "x0": str(x0), "sets": sets, "rows": rows, "table": table, "routes": route_md,
             "cycle": cycle}
 
@@ -632,7 +768,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--planner", choices=tuple(PLANNER_MODULE), default="P1")
     ap.add_argument("--config", default=str(ROOT / "configs" / "grid_onediag.yaml"))
-    ap.add_argument("--gamma", type=float, default=0.95, help="discount (P1) / reporting discount (P2)")
+    ap.add_argument("--gamma", type=float, default=0.95, help="discount (P1, P4) / reporting discount (P2, P3)")
     ap.add_argument("--max-actions", type=int, default=MAX_ACTIONS)
     ap.add_argument("--notes", default=None,
                     help="hand-written mission explanations (JSON; default <out>/notes.json if present)")
@@ -640,8 +776,8 @@ def main() -> None:
     args = ap.parse_args()
     configure(args.planner)
     args.out = args.out or str(ROOT / "evaluations" / "planners" / PLANNER / "exp3_montecarlo")
-    disc = (f"discount γ = {args.gamma}" if PLANNER == "P1" else
-            f"undiscounted (γ = 1); discounted metric reported at γ = {args.gamma}")
+    disc = (f"undiscounted (γ = 1); discounted metric reported at γ = {args.gamma}" if PLANNER in ("P2", "P3") else
+            f"discount γ = {args.gamma}")
 
     cfg_path = Path(args.config)
     mdp = RobotMDP(load_config(cfg_path))
@@ -655,8 +791,8 @@ def main() -> None:
         folder = out / fname
         folder.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(cfg_path, folder / "environment.yaml")
-        p1 = (PLANNER_MODULE["P1"].plan(formula, mdp, args.gamma) if PLANNER == "P1"
-              else PLANNER_MODULE["P2"].plan(formula, mdp))
+        p1 = (PLANNER_MODULE["P2"].plan(formula, mdp) if PLANNER in ("P2", "P3")   # P3: solved per x0 from P2's plan
+              else PLANNER_MODULE["P1"].plan(formula, mdp, args.gamma))   # P4: solved per x0 from P1's plan
         conds = [prepare_condition(mdp, p1, mid, loc, b, args.gamma, folder, args.max_actions)
                  for b in batteries]
         spec = {"mission_id": mid, "folder": fname, "formula": formula, "initial_location": loc,
@@ -693,7 +829,26 @@ def main() -> None:
                 md += [n[cd["condition"]], ""]
             md += ["### Optimal policy-set ranges (exact)", "", metric_table(cd["sets"]), "",
                    "### Selected policies (exact metrics)", "", policy_table(cd["rows"], args.max_actions), ""]
-            if cd["cycle"] is not None:
+            if cd["cycle"] is not None and PLANNER == "P4":
+                cy = cd["cycle"]
+                same = [k.replace("_eq_", " = ") for k, v in cy.items() if k.endswith(("P4_maxA", "P1_minE",
+                                                                                         "planner_policy")) and v]
+                md += ["**Coincidences.** " + ("; ".join(same) if same else "none") + " (same action distribution "
+                       "on every state reached from x₀).", ""]
+                cycles.append({"mission": mid, "condition": cd["condition"], "initial_state": cd["x0"],
+                               **{k: v for k, v in cy.items() if k != "kind"}})
+            elif cd["cycle"] is not None and PLANNER == "P3":
+                cy = cd["cycle"]
+                md += [f"**P3_loop: {cy['status']}.** {cy['description'][0].upper() + cy['description'][1:]} "
+                       f"({cy['zero_energy_end_components']} zero-energy end component(s) of "
+                       f"{cy['end_components']} in P3's set).",
+                       f"**Coincidences.** P3_minA = P2_minE: {cy['P3_minA_eq_P2_minE']}; P3_minA = planner policy: "
+                       f"{cy['P3_minA_eq_planner_policy']} (same action distribution on every state reached from "
+                       "x₀).", ""]
+                cycles.append({"mission": mid, "condition": cd["condition"], "initial_state": cd["x0"],
+                               **{k: v for k, v in cy.items() if k != "description"},
+                               "description": cy["description"]})
+            elif cd["cycle"] is not None:
                 cy = cd["cycle"]
                 md += [f"**P2_cycle: {cy['status']}.** {cy['description'][0].upper() + cy['description'][1:]} "
                        f"({cy['energy_end_components']} energy-consuming end component(s) of "
@@ -709,7 +864,7 @@ def main() -> None:
                "mission.json        mission, initial conditions, discount, environment hash, product DFA",
                "environment.yaml    environment configuration used",
                f"bXXX/theory/        ranges.md/.csv ({PLANNER} ranges), selected_policies.csv, routes.md"
-               + (", cycle_status.json" if PLANNER == "P2" else ""),
+               + {"P2": ", cycle_status.json", "P3": ", loop_status.json", "P4": ", coincidences.json"}.get(PLANNER, ""),
                "bXXX/policies/      saved policies (one JSON per evaluated policy)",
                "bXXX/results/       Monte Carlo results (empty)",
                "bXXX/plots/         plots (empty)", "```", ""]
@@ -723,11 +878,12 @@ def main() -> None:
     ev = [r for r in all_rows if r["evaluate"]]
     if cycles:
         keys = list(dict.fromkeys(k for r in cycles for k in r))
-        with open(out / "cycle_status.csv", "w", newline="") as fh:
+        name = {"P4": "coincidences.csv", "P3": "loop_status.csv"}.get(PLANNER, "cycle_status.csv")
+        with open(out / name, "w", newline="") as fh:
             wr = csv.DictWriter(fh, fieldnames=keys)
             wr.writeheader()
             wr.writerows(cycles)
-    head_g = f"γ = {args.gamma}" if PLANNER == "P1" else f"γ = 1 (discounted metric at γ = {args.gamma})"
+    head_g = f"γ = 1 (discounted metric at γ = {args.gamma})" if PLANNER in ("P2", "P3") else f"γ = {args.gamma}"
     top = [f"# Monte Carlo experiments ({PLANNER}, reward-based formulation): {cfg_path.name}, {head_g}", "",
            "Prepared (policies selected, extracted and verified); **Monte Carlo not run yet**.",
            f"Action limit {args.max_actions}. Reward R = 1 on entering the accepting set (accepting DFA state, no "
@@ -761,7 +917,31 @@ def main() -> None:
             "of the set's pruned mask on the states it reaches, terminating with probability 1) and by its "
             "exact values (it attains the set's defining optimal values). `members_of` lists every set the "
             "policy belongs to.", ""]
-    if cycles:
+    if cycles and PLANNER == "P4":
+        top += ["## Coincidences", "",
+                "`coincidences.csv` records, per condition, whether the selections are the same policy (same "
+                "action distribution on every state reached from x₀) as each other, as P1_minE (P1's "
+                "minimum-energy selection, fewest actions among those) and as the P4 planner's own policy (the "
+                "normalized optimal occupation measure from x₀).", "",
+                "| Mission | Condition | P4_minA = P4_maxA | P4_minA = P1_minE | P4_minA = planner policy | "
+                "Actions fixed over P4's set |", "|---|---|---|---|---|---|"]
+        top += [f"| {x['mission']} | {x['condition']} | {x['P4_minA_eq_P4_maxA']} | {x['P4_minA_eq_P1_minE']} | "
+                f"{x['P4_minA_eq_planner_policy']} | {x['actions_fixed']} |" for x in cycles]
+        top += [""]
+    elif cycles and PLANNER == "P3":
+        top += ["## P3_loop availability and coincidences", "",
+                "`loop_status.csv` records, per condition, whether P3_loop was built, distinguishing the two "
+                "reasons it may be missing, and whether P3_minA is the same policy (same action distribution on "
+                "every state reached from x₀) as P2_minE (P2's minimum-energy selection, fewest actions among "
+                "those) and as the P3 planner's own policy (the normalized optimal occupation measure from x₀).", ""]
+        top += [f"- `{k}`: {v}." for k, v in LOOP_STATUS_DOC.items()]
+        top += ["", "| Mission | Condition | Status | Zero-energy end components | P3_minA = P2_minE | "
+                "P3_minA = planner policy | Loop |", "|---|---|---|---|---|---|---|"]
+        top += [f"| {x['mission']} | {x['condition']} | {x['status']} | {x['zero_energy_end_components']} | "
+                f"{x['P3_minA_eq_P2_minE']} | {x['P3_minA_eq_planner_policy']} | {x.get('construction', '–')} |"
+                for x in cycles]
+        top += [""]
+    elif cycles:
         top += ["## P2_cycle availability", "",
                 "`cycle_status.csv` records, per condition, whether P2_cycle was built, distinguishing the two "
                 "reasons it may be missing:", ""]

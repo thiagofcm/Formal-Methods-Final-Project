@@ -2,8 +2,8 @@
 
     P1  p1_discounted_reachability   max E[gamma^(T-1) 1{success}] (reward-based)      VALIDATED
     P2  p2_undiscounted_reachability max P(success) (gamma = 1)                      VALIDATED
-    P3  p3_max_success_min_energy    max P(success), then min E[energy]              draft
-    P4  p4_discounted_min_energy     max discounted reachability, then min E[energy] draft
+    P3  p3_energy_undiscounted_reachability    max P(success), then min E[energy] (LP)    VALIDATED
+    P4  p4_energy_discounted_reachability  discounted reachability = V*, then min E[energy] (LP)  VALIDATED
 
 Every module states its mathematical problem in its docstring and exposes
     NAME                               "P1", ...
@@ -17,16 +17,16 @@ validated under the reward-based formulation (see each module's status line).
 
 from types import ModuleType
 
-from . import p1_discounted_reachability, p2_undiscounted_reachability, p3_max_success_min_energy
-from . import p4_discounted_min_energy
+from . import p1_discounted_reachability, p2_undiscounted_reachability, p3_energy_undiscounted_reachability
+from . import p4_energy_discounted_reachability
 
 PLANNERS: dict[str, ModuleType] = {
     "P1": p1_discounted_reachability,
     "P2": p2_undiscounted_reachability,
-    "P3": p3_max_success_min_energy,
-    "P4": p4_discounted_min_energy,
+    "P3": p3_energy_undiscounted_reachability,
+    "P4": p4_energy_discounted_reachability,
 }
-VALIDATED = ("P1", "P2")
+VALIDATED = ("P1", "P2", "P3", "P4")
 
 
 def get_planner(name: str) -> ModuleType:

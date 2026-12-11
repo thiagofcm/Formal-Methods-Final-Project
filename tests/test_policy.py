@@ -8,7 +8,7 @@ import pytest
 from robot_env import RECHARGE, Action, EnvConfig, RobotMDP, State, load_config
 
 pytest.importorskip("spot")
-from robot_env.planners.p4_discounted_min_energy import plan_energy_from  # noqa: E402
+from robot_env.planners.p4_energy_discounted_reachability import plan_energy_from  # noqa: E402
 from robot_env.analysis.monte_carlo import EvaluationConfig, evaluate  # noqa: E402
 from robot_env.formal.mission import (  # noqa: E402
     Mission,
