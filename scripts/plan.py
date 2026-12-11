@@ -85,10 +85,9 @@ def report_p3(args, mdp: RobotMDP, start: State) -> None:
     print(f"product        {p.product.num_states} states (S x Q)")
     print(f"reachability   certified by P2: {v['certificate_rounds']} certificate round(s), "
           f"max Bellman violation {v['certificate_max_bellman_violation']:.1e}")
-    if p.lp is not None:
-        print(f"occupancy LP   {v['lp_status']}: LP* = {v['lp_objective']:.6f}, {v['lp_variables']} variables, "
-              f"{v['lp_constraints']} flow constraints, {v['lp_split_states']} split; success row "
-              f"{v['lp_success']:.10f} (dual {v['lp_success_dual']:.4g}); duality gap {v['lp_duality_gap']:.1e}")
+    print(f"occupancy LP   {v['lp_status']}: LP* = {v['lp_objective']:.6f}, {v['lp_variables']} variables "
+          f"(restricted to A2), {v['lp_constraints']} flow constraints, {v['lp_split_states']} split; "
+          f"duality gap {v['lp_duality_gap']:.1e}, reduced-cost violation {v['lp_dual_violation']:.1e}")
     print(f"start          {x0}   P(success) = {p.policy_value(x0):.6f} (max {p.value(x0):.6f})   "
           f"E[energy] = {p.expected_energy(x0):.6f}   (P2: {v['reference_energy_x0']:.6f})")
     print(f"\npolicy on the states reachable from {x0} (BFS order):")

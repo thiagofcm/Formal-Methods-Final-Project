@@ -256,9 +256,9 @@ def main() -> None:
                   f"{v['lp_split_states']} split states)")
         elif name == "P3":
             print(f"  P3: occupancy LP {v['lp_status']}, LP* = {v['lp_objective']:.4f} ({v['lp_variables']} "
-                  f"variables, success row {v['lp_success']:.10f}, dual {v['lp_success_dual']:.4g}); "
+                  f"variables, restricted to A2); "
                   f"duality gap {v['lp_duality_gap']:.1e}, reduced-cost violation {v['lp_dual_violation']:.1e}; "
-                  f"{v['zero_cost_pairs_in_support']} zero-energy pairs in the LP support")
+                  f"{v['lp_zero_cost_pairs_in_support']} zero-energy pairs in the LP support")
         else:
             print(f"  P2: value iteration {v['vi_iterations']} iterations, {v['certificate_rounds']} certificate "
                   f"round(s), Bellman violation {v['certificate_max_bellman_violation']:.1e}; "

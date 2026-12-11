@@ -177,8 +177,8 @@ def main() -> None:
         print(f"note: {policy.name} was optimized for initial state {policy.info['initial_state']}")
     if verification is not None and verification.get("planner") == "P3":
         v = verification
-        print(f"verification (P3): occupancy LP {v['lp_status']}, LP* = {v['lp_objective']:.6f}, success row "
-              f"{v['lp_success']:.10f} >= V2(x0) - {v['success_slack']:g}; duality gap {v['lp_duality_gap']:.1e}; "
+        print(f"verification (P3): occupancy LP {v['lp_status']} over A2, LP* = {v['lp_objective']:.6f}; "
+              f"duality gap {v['lp_duality_gap']:.1e}; "
               f"max success probability {v['max_success_probability_x0']:.6f}")
     elif verification is not None and "certified_optimal" in verification:  # P2
         v = verification
